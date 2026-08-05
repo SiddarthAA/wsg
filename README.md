@@ -1,0 +1,378 @@
+<div align="center">
+
+# wsg
+
+**One folder per branch. Work on everything at once.**
+
+A thin, fast layer over `git worktree` for people running parallel work —
+several features, several agents, no stepping on each other.
+
+</div>
+
+---
+
+## Why
+
+Branch switching is destructive. Your files change under you, your dev server
+restarts, your build cache dies. If something else is editing that directory —
+an agent, a watcher, a test runner — it gets very confused very fast.
+
+`git worktree` fixes this by giving each branch its own directory backed by one
+shared history. But the raw ergonomics are bad enough that nobody uses it.
+`wsg` makes it a two-word command.
+
+```
+~/work/acme/
+├── .wsg/           # shared git history, config
+├── main/           # ← branch: main
+├── feat-auth/      # ← branch: feat/auth
+└── fix-login/      # ← branch: fix-login
+```
+
+Three real working copies. One download. Point an agent at each — they
+physically cannot touch each other's files.
+
+---
+
+## Install
+
+```sh
+go install github.com/SiddarthAA/wsg@latest
+```
+
+Or from a checkout:
+
+```sh
+go build -o wsg . && mv wsg ~/.local/bin/
+```
+
+Then add the shell hook so `wsg switch` can actually move you into the folder:
+
+```sh
+echo 'eval "$(wsg shell-init zsh)"'  >> ~/.zshrc      # or bash
+echo 'wsg shell-init fish | source'  >> ~/.config/fish/config.fish
+```
+
+Without this, everything still works — you just don't get moved.
+
+---
+
+## Quickstart
+
+```sh
+mkdir ~/work/acme && cd ~/work/acme
+wsg init git@github.com:you/acme.git
+```
+
+Downloads history into `.wsg/`, creates `main/`, drops you in it.
+
+```sh
+wsg switch -c feat-auth          # new branch, new folder, you're in it
+wsg switch -c fix-login          # another one
+wsg switch feat-auth             # jump back — instant, no checkout
+```
+
+```sh
+wsg ls
+```
+
+```
+  acme · 3 worktrees                        main ← base
+
+● feat-auth      3 changed  ↑2              12m ago
+  fix-login      clean      ↓4               1h ago
+  main           clean                       2d ago
+```
+
+```sh
+wsg sync                         # catch everything up
+wsg delete feat-auth             # PR merged, clean it up
+```
+
+That's the whole tool.
+
+---
+
+## Commands
+
+### `wsg init [url]`
+
+Sets up a workspace in the current directory. With a URL, also clones. Refuses
+to run in a non-empty directory.
+
+The remote is checked before anything is written to disk, so a typo'd URL costs
+a round trip rather than a half-built workspace.
+
+Peeks at your repo and pre-fills `post_create` — sees `pnpm-lock.yaml`, writes
+`pnpm install`. Sees `go.mod`, writes nothing. It's a starting guess, edit it
+freely.
+
+### `wsg add <url>`
+
+Clones the repo if `init` was run bare. Creates the base branch worktree and
+moves you into it. One repository per workspace.
+
+### `wsg switch <branch>`
+
+The command you'll actually use. Resolves in order:
+
+1. Folder already exists → just move you there
+2. Local branch exists → create the folder
+3. Branch exists on origin → create the folder, set up tracking
+4. Nothing found → error, suggests how to create it
+
+Steps 1 and 2 are answered from local state, so jumping back to a folder you
+already have never touches the network. When the answer might be on the remote,
+wsg fetches first if the last fetch was over 60s ago — so a branch your teammate
+pushed five minutes back just works. `--no-fetch` to skip.
+
+```sh
+wsg switch feat-auth              # jump or create
+wsg switch their-branch           # pull down a remote branch
+```
+
+### `wsg switch <new> <base>` · `wsg switch -c <new>`
+
+Creates a branch and its folder. `-c` uses your configured base.
+
+The new branch starts from `origin/<base>` when that exists, so it is branched
+off what the team has rather than off whatever your local base last
+fast-forwarded to. It gets **no upstream** — `wsg switch -c hotfix` is a new
+branch, not a second name for `main`.
+
+```sh
+wsg switch -c hotfix              # off main
+wsg switch hotfix release-2.1     # off something else
+wsg switch -c foo --no-hooks      # skip the install step
+wsg switch foo --dir custom       # pick the folder name yourself
+```
+
+### `wsg ls [--json]`
+
+Every worktree: branch, dirty file count, ahead/behind, last commit age.
+`●` marks where you are.
+
+### `wsg path <branch>`
+
+Prints the path and nothing else. For scripts and agents, which don't have the
+shell hook.
+
+```sh
+cd $(wsg path feat-auth)
+claude --cwd "$(wsg path fix-login)"
+```
+
+### `wsg fetch`
+
+Downloads from origin and prunes remote-tracking branches whose counterparts are
+gone. Changes no files. You'll rarely run this directly.
+
+### `wsg pull [branch | --all]`
+
+Updates working folders with what's been fetched. **Fast-forward only** — never
+auto-merges, never rebases. A conflict in a folder you aren't looking at is
+worse than being told to go look at it.
+
+Skips folders with uncommitted changes rather than failing. Reports at the end.
+With no argument, updates the folder you're standing in.
+
+### `wsg sync [--json]`
+
+`fetch` + `pull --all`. This is the one you'll type.
+
+```
+✓ main         updated 4 commits
+⊘ fix-login    skipped (12 uncommitted changes)
+⚠ feat-auth    diverged — upstream rewritten, needs manual reset
+✗ old-spike    upstream gone (deleted on remote)
+
+1 updated · 1 skipped · 2 need attention
+```
+
+The report is the point. It tells you where to go look.
+
+| | |
+|---|---|
+| `✓` | fast-forwarded or already current |
+| `⊘` | skipped — uncommitted changes, or no upstream |
+| `⚠` | diverged — upstream was force-pushed, resolve by hand |
+| `✗` | upstream branch deleted on the remote |
+
+Exits `4` if anything diverged. A skipped folder or a deleted upstream is a
+finding, not a failure, and exits `0` — a script that treated those as errors
+would break on a perfectly healthy workspace.
+
+### `wsg delete <branch>`
+
+Removes the folder and the local branch.
+
+Refuses if there are uncommitted changes or unpushed commits — `--force` to
+override. Refuses on the base branch. Never touches the remote unless you pass
+`--remote`. If you're standing in the folder, moves you out first.
+
+### `wsg clean [--yes]`
+
+Two jobs: clears git metadata for folders you deleted by hand, and finds
+branches whose remote counterpart is gone (merged PRs that GitHub auto-deleted).
+
+Without `--yes` it prints what it would do and exits. Never prompts.
+
+Folders with uncommitted changes are always skipped. Branches that still carry
+commits are listed with a count before you commit to `--yes`, because a
+squash-merged PR looks identical to one that was never merged.
+
+### `wsg shell-init <bash|zsh|fish>`
+
+Prints the shell function that lets `switch` move you. Eval it in your rc file.
+
+---
+
+## Configuration
+
+`.wsg/config.toml`:
+
+```toml
+[repo]
+url  = "git@github.com:you/acme.git"
+base = "main"
+
+[worktree]
+link        = [".env"]
+copy        = []
+post_create = ["pnpm install --prefer-offline"]
+```
+
+### The problem this solves
+
+A fresh worktree only contains files git tracks. Everything gitignored —
+`node_modules`, `.venv`, `.env` — isn't there. Without config, every new branch
+folder is broken until you manually install and copy secrets in.
+
+### `post_create`
+
+Shell commands run in the new folder right after it's created. In order,
+stopping at the first failure.
+
+```toml
+post_create = [
+  "pnpm install",
+  "pnpm run codegen",
+]
+```
+
+Blocks until done — better than handing you a half-ready folder. If it fails,
+the folder is kept, not deleted; you get a non-zero exit and can re-run.
+`--no-hooks` skips it.
+
+Each command runs under `sh -c` with `WSG_ROOT`, `WSG_DIR`, `WSG_BRANCH`,
+`WSG_BASE` and `WSG_SHARED` set.
+
+### `link` and `copy`
+
+For files that aren't in git but every branch needs. Both are backed by a shared
+store at `.wsg/shared/`, seeded from your base branch's folder the first time
+each entry is needed.
+
+**`link`** symlinks from that store. One file, all branches see it. Edit it
+once. This is the right default for `.env` — copies go stale silently and you
+won't notice for two weeks. Seeding moves the real file into the store and
+leaves a symlink in the base folder too, so no folder is a special case.
+
+**`copy`** makes an independent copy, for the rare file that genuinely differs
+per branch. Seeding copies it into the store and leaves your base folder's file
+alone, so editing it there doesn't quietly rewrite the template every later
+folder is built from.
+
+Tracked files are refused — moving one into the store would show up as a
+deletion in `git status`.
+
+---
+
+## Exit codes
+
+Stable API. Script against them.
+
+| | |
+|---|---|
+| `0` | success |
+| `1` | general error |
+| `2` | misuse — bad flags or arguments |
+| `3` | blocked — dirty tree or unpushed commits |
+| `4` | diverged |
+| `5` | not a wsg workspace |
+
+---
+
+## Scripts and agents
+
+wsg works headless. No prompts anywhere, ever.
+
+- `--json` on `ls` and `sync` — structured output on stdout, human text on stderr
+- `wsg path` resolves directories without the shell hook
+- Colors and spinners disable automatically off a TTY, and on `NO_COLOR`
+- Concurrent invocations are safe — mutating commands take a lock; `ls` and
+  `path` don't, so they stay responsive while a `switch` is installing
+
+---
+
+## How it works
+
+One bare clone in `.wsg/repo.git` holds all history. Each branch folder is a
+`git worktree` pointing at it. Nothing is duplicated — a second branch costs a
+checkout, not a download.
+
+Inside a folder you have a completely normal git repo. `git add`, `git commit`,
+`git push`, all of it. wsg only manages the folders themselves.
+
+**wsg manages the set of worktrees. git manages what's inside one.** There is no
+`wsg push` and there never will be.
+
+### No state file
+
+Everything is derived from git itself. Delete a folder with `rm -rf` and wsg
+just reports it as prunable — there's no separate bookkeeping to fall out of
+sync. Even a `--dir` custom folder name is read back out of `git worktree list`
+rather than recorded anywhere.
+
+The 60-second fetch window is the modification time of `FETCH_HEAD`.
+
+### Branch names with slashes
+
+`feat/auth` becomes the folder `feat-auth`. Only `/` gets mapped; git already
+forbids the other troublesome characters.
+
+If that collides with a real branch named `feat-auth`, wsg errors rather than
+guessing. Use `--dir` to pick a name.
+
+---
+
+## Known limits
+
+- **Submodules** and **Git LFS** interact badly with worktrees. wsg warns if it
+  detects them.
+- **Disk** — each folder gets its own `node_modules`. pnpm's hardlinked store
+  makes this nearly free; npm and yarn will use real gigabytes. Symlinking
+  `node_modules` between branches is not the answer — differing deps silently
+  poison each other.
+- **`.git` is a file**, not a directory, inside a worktree. A few tools assume
+  otherwise.
+- **Unix only.** No Windows.
+
+---
+
+## Development
+
+```sh
+go build ./...
+go test ./...          # drives real git repos in temp dirs
+go test -race ./...
+```
+
+Requires a `git` binary on `PATH` — wsg shells out to real git so credential
+helpers, SSH agents and LFS filters behave exactly as they do by hand.
+
+---
+
+## License
+
+MIT
