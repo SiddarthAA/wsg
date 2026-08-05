@@ -1,0 +1,249 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/SiddarthAA/wsg/internal/shell"
+	"github.com/SiddarthAA/wsg/internal/wsgerr"
+)
+
+func TestInitCreatesWorkspaceAndBaseWorktree(t *testing.T) {
+	e := newEnv(t)
+
+	for _, p := range []string{".wsg/config.toml", ".wsg/repo.git", ".wsg/shared", "main"} {
+		if !e.exists(p) {
+			t.Errorf("expected %s to exist after init", p)
+		}
+	}
+	if !e.exists("main/README.md") {
+		t.Error("base worktree was not checked out")
+	}
+	cfg := e.read(".wsg/config.toml")
+	if !strings.Contains(cfg, `base = "main"`) {
+		t.Errorf("base branch not recorded in config:\n%s", cfg)
+	}
+	// The base branch should track the remote so sync can fast-forward it.
+	up := e.git(e.path("main"), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+	if up != "origin/main" {
+		t.Errorf("base upstream = %q, want origin/main", up)
+	}
+}
+
+func TestInitRefusesNonEmptyDirectory(t *testing.T) {
+	e := newEnv(t)
+	// The workspace root is now non-empty, so a second init must refuse.
+	stderr := e.wantCode(wsgerr.General, e.root, "init", e.origin)
+	if !strings.Contains(stderr, "already a wsg workspace") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(dir+"/stray.txt", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stderr = e.wantCode(wsgerr.General, dir, "init", e.origin)
+	if !strings.Contains(stderr, "not empty") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+}
+
+// Each numbered case below is one step of switch's documented resolution order.
+
+func TestSwitchStep1JumpsToExistingFolder(t *testing.T) {
+	e := newEnv(t)
+	cdFile := t.TempDir() + "/cd"
+	t.Setenv(shell.EnvVar, cdFile)
+
+	e.mustRun(e.path("main"), "switch", "main")
+
+	got, err := os.ReadFile(cdFile)
+	if err != nil {
+		t.Fatalf("hook file not written: %v", err)
+	}
+	if string(got) != e.path("main") {
+		t.Errorf("cd target = %q, want %q", got, e.path("main"))
+	}
+}
+
+func TestSwitchStep2CreatesFolderForLocalBranch(t *testing.T) {
+	e := newEnv(t)
+	// A local branch with no folder — the state left behind by `wsg clean`
+	// pruning a hand-deleted directory.
+	e.git(e.path(".wsg", "repo.git"), "branch", "solo", "refs/remotes/origin/main")
+
+	stderr := e.mustRunStderr(e.path("main"), "switch", "solo", "--no-hooks")
+	if !strings.Contains(stderr, "folder created") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+	if !e.exists("solo/README.md") {
+		t.Error("folder for local branch was not created")
+	}
+}
+
+func TestSwitchStep3TracksRemoteBranch(t *testing.T) {
+	e := newEnv(t, "feat/auth")
+
+	e.mustRun(e.path("main"), "switch", "feat/auth", "--no-hooks")
+
+	if !e.exists("feat-auth/feat-auth.txt") {
+		t.Fatal("remote branch folder not created or wrong contents")
+	}
+	up := e.git(e.path("feat-auth"), "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+	if up != "origin/feat/auth" {
+		t.Errorf("upstream = %q, want origin/feat/auth", up)
+	}
+}
+
+func TestSwitchStep4ErrorsOnUnknownBranch(t *testing.T) {
+	e := newEnv(t)
+	stderr := e.wantCode(wsgerr.General, e.path("main"), "switch", "nope", "--no-hooks")
+	if !strings.Contains(stderr, "not found") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+	if !strings.Contains(stderr, "wsg switch -c nope") {
+		t.Errorf("error should suggest how to create the branch: %s", stderr)
+	}
+	if e.exists("nope") {
+		t.Error("a folder was created for a branch that does not exist")
+	}
+}
+
+// A branch created with -c must not inherit the base's upstream. git's
+// branch.autoSetupMerge default would otherwise make `wsg switch -c hotfix`
+// track origin/main, so the next sync would fast-forward hotfix onto main and a
+// bare `git push` would target main.
+func TestSwitchCreateDoesNotInheritUpstream(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun(e.path("main"), "switch", "-c", "hotfix", "--no-hooks")
+
+	if !e.exists("hotfix/README.md") {
+		t.Fatal("hotfix folder not created")
+	}
+	out, _, code := e.run(e.path("hotfix"), "ls", "--json")
+	if code != 0 {
+		t.Fatalf("ls --json exit %d", code)
+	}
+	var got struct {
+		Worktrees []struct {
+			Dir      string `json:"dir"`
+			Upstream string `json:"upstream"`
+		} `json:"worktrees"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("bad json: %v", err)
+	}
+	for _, w := range got.Worktrees {
+		if w.Dir == "hotfix" && w.Upstream != "" {
+			t.Errorf("branch created with -c inherited upstream %q", w.Upstream)
+		}
+	}
+}
+
+func TestSwitchCreateOffExplicitBase(t *testing.T) {
+	e := newEnv(t, "release-2.1")
+	e.mustRun(e.path("main"), "switch", "hotfix", "release-2.1", "--no-hooks")
+
+	if !e.exists("hotfix/release-2.1.txt") {
+		t.Error("hotfix was not branched off release-2.1")
+	}
+}
+
+func TestSwitchRejectsExistingBranchWithDashC(t *testing.T) {
+	e := newEnv(t, "feat/auth")
+	stderr := e.wantCode(wsgerr.General, e.path("main"), "switch", "-c", "main", "--no-hooks")
+	if !strings.Contains(stderr, "already") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+}
+
+func TestSlashBranchMapsToDashFolder(t *testing.T) {
+	e := newEnv(t, "feat/deep/nested")
+	e.mustRun(e.path("main"), "switch", "feat/deep/nested", "--no-hooks")
+
+	if !e.exists("feat-deep-nested") {
+		t.Error("nested branch name did not map to a flat folder name")
+	}
+}
+
+// When a slash-mapped folder name collides with a real branch of that name, wsg
+// must refuse rather than guess, and --dir must provide the way out.
+func TestFolderCollisionErrorsAndDirOverrides(t *testing.T) {
+	e := newEnv(t, "feat/auth")
+	e.mustRun(e.path("main"), "switch", "feat/auth", "--no-hooks")
+
+	e.git(e.path(".wsg", "repo.git"), "branch", "feat-auth", "refs/remotes/origin/main")
+
+	stderr := e.wantCode(wsgerr.General, e.path("main"), "switch", "feat-auth", "--no-hooks")
+	if !strings.Contains(stderr, "already the worktree for branch feat/auth") {
+		t.Errorf("unexpected collision message: %s", stderr)
+	}
+
+	e.mustRun(e.path("main"), "switch", "feat-auth", "--dir", "feat-auth-flat", "--no-hooks")
+	if !e.exists("feat-auth-flat") {
+		t.Error("--dir did not create the requested folder")
+	}
+	// The custom name must still resolve back to the branch, since wsg keeps
+	// no state file and reads the mapping from git.
+	out := e.mustRun(e.path("main"), "path", "feat-auth")
+	if strings.TrimSpace(out) != e.path("feat-auth-flat") {
+		t.Errorf("path = %q, want %q", strings.TrimSpace(out), e.path("feat-auth-flat"))
+	}
+}
+
+// Flags must be accepted after positional arguments; the README shows
+// `wsg switch -c foo --no-hooks`, which Go's flag package alone would misparse.
+func TestFlagsAfterPositionalArguments(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig("post_create", `["exit 1"]`)
+
+	// --no-hooks trailing a positional must suppress the failing hook.
+	e.mustRun(e.path("main"), "switch", "-c", "trailing", "--no-hooks")
+	if !e.exists("trailing") {
+		t.Error("folder not created")
+	}
+}
+
+func TestPathIsStdoutOnly(t *testing.T) {
+	e := newEnv(t)
+	stdout, _, code := e.run(e.path("main"), "path", "main")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if strings.TrimSpace(stdout) != e.path("main") {
+		t.Errorf("stdout = %q, want just the path", stdout)
+	}
+	if strings.Count(strings.TrimSpace(stdout), "\n") != 0 {
+		t.Errorf("stdout should be exactly one line, got %q", stdout)
+	}
+}
+
+func TestExitCodes(t *testing.T) {
+	e := newEnv(t)
+
+	t.Run("not a workspace", func(t *testing.T) {
+		e.wantCode(wsgerr.NotWorkspace, t.TempDir(), "ls")
+	})
+	t.Run("unknown flag is misuse", func(t *testing.T) {
+		e.wantCode(wsgerr.Misuse, e.path("main"), "ls", "--nope")
+	})
+	t.Run("unknown command is misuse", func(t *testing.T) {
+		e.wantCode(wsgerr.Misuse, e.path("main"), "frobnicate")
+	})
+	t.Run("missing argument is misuse", func(t *testing.T) {
+		e.wantCode(wsgerr.Misuse, e.path("main"), "switch")
+	})
+	t.Run("help is success", func(t *testing.T) {
+		e.wantCode(wsgerr.OK, e.path("main"), "--help")
+	})
+}
+
+func TestUnknownCommandSuggests(t *testing.T) {
+	e := newEnv(t)
+	stderr := e.wantCode(wsgerr.Misuse, e.path("main"), "swich")
+	if !strings.Contains(stderr, "wsg switch") {
+		t.Errorf("expected a suggestion for 'switch': %s", stderr)
+	}
+}
