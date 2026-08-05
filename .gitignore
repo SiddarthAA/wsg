@@ -1,0 +1,10 @@
+# Build output
+/wsg
+/dist/
+
+# Local environment
+.env
+
+# Go
+*.test
+*.out
