@@ -43,9 +43,10 @@ func commands() []command {
 
 // Main runs wsg and returns the process exit code.
 func Main(args []string) int {
+	// A bare `wsg` is a greeting, not a mistake: it prints the welcome
+	// screen on stdout and exits zero.
 	if len(args) == 0 {
-		printUsage(ui.Err)
-		return wsgerr.Misuse
+		return fail(splash())
 	}
 
 	switch args[0] {
@@ -171,14 +172,45 @@ func openLocked() (*workspace.Workspace, error) {
 	return w, nil
 }
 
-func versionString() string {
+func versionString() string { return "wsg " + versionShort() }
+
+// versionShort is the bare version, without the program name.
+//
+// A build straight from a checkout has no tag, so the module system synthesises
+// a pseudo-version like v0.0.0-20260805074945-a0eaad926209+dirty. That is
+// accurate and unreadable, so it is reduced to "dev (a0eaad9)" — the only part
+// anyone actually wants from it.
+func versionShort() string {
 	if version != "" {
-		return "wsg " + version
+		return version
 	}
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
-		return "wsg " + bi.Main.Version
+	bi, ok := debug.ReadBuildInfo()
+	if !ok || bi.Main.Version == "" || bi.Main.Version == "(devel)" {
+		return "dev"
 	}
-	return "wsg (devel)"
+	v := bi.Main.Version
+	if !strings.HasPrefix(v, "v0.0.0-") {
+		return v
+	}
+	if rev := buildSetting(bi, "vcs.revision"); rev != "" {
+		if len(rev) > 7 {
+			rev = rev[:7]
+		}
+		if buildSetting(bi, "vcs.modified") == "true" {
+			return "dev (" + rev + ", dirty)"
+		}
+		return "dev (" + rev + ")"
+	}
+	return "dev"
+}
+
+func buildSetting(bi *debug.BuildInfo, key string) string {
+	for _, s := range bi.Settings {
+		if s.Key == key {
+			return s.Value
+		}
+	}
+	return ""
 }
 
 func printUsage(w io.Writer) {
