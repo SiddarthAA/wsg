@@ -72,3 +72,40 @@ func TestPlural(t *testing.T) {
 		}
 	}
 }
+
+// The brand orange must degrade rather than disappear: 24-bit terminals get
+// the exact logo colour, 256-colour terminals the nearest orange, 16-colour
+// terminals plain yellow, and everything else no escapes at all.
+func TestAccentDegradesByLevel(t *testing.T) {
+	defer SetColor(false)
+
+	cases := []struct {
+		level Level
+		want  string
+	}{
+		{LevelTrue, "\x1b[38;2;239;118;41m"},
+		{Level256, "\x1b[38;5;208m"},
+		{LevelBasic, "\x1b[33m"},
+	}
+	for _, tc := range cases {
+		SetLevel(tc.level)
+		got := Accent("wsg")
+		if !strings.HasPrefix(got, tc.want) {
+			t.Errorf("level %d: Accent = %q, want prefix %q", tc.level, got, tc.want)
+		}
+		if !strings.HasSuffix(got, "\x1b[0m") {
+			t.Errorf("level %d: Accent did not reset: %q", tc.level, got)
+		}
+		if Width(got) != 3 {
+			t.Errorf("level %d: Accent changed visible width to %d", tc.level, Width(got))
+		}
+	}
+
+	SetLevel(LevelNone)
+	if got := Accent("wsg"); got != "wsg" {
+		t.Errorf("LevelNone emitted escapes: %q", got)
+	}
+	if got := AccentBold("wsg"); got != "wsg" {
+		t.Errorf("LevelNone AccentBold emitted escapes: %q", got)
+	}
+}

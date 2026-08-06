@@ -21,43 +21,80 @@ const (
 	SymCurrent = "●"
 )
 
+// Level is how much colour the destination terminal can take.
+type Level int
+
+const (
+	// LevelNone emits no escape sequences at all.
+	LevelNone Level = iota
+	// LevelBasic is the 16 ANSI colours every terminal has had since 1979.
+	LevelBasic
+	// Level256 is the xterm-256 palette.
+	Level256
+	// LevelTrue is 24-bit colour, which renders the brand orange exactly.
+	LevelTrue
+)
+
 var (
 	// Out is machine-readable output. Never colorized, never decorated.
 	Out io.Writer = os.Stdout
 	// Err is human-readable output.
 	Err io.Writer = os.Stderr
 
-	color bool
+	level Level
 )
 
-func init() { color = detectColor() }
+func init() { level = detectLevel() }
 
-func detectColor() bool {
+func detectLevel() Level {
 	if os.Getenv("NO_COLOR") != "" {
-		return false
+		return LevelNone
 	}
-	if os.Getenv("TERM") == "dumb" {
-		return false
+	term := os.Getenv("TERM")
+	if term == "dumb" {
+		return LevelNone
 	}
 	f, ok := Err.(*os.File)
 	if !ok {
-		return false
+		return LevelNone
 	}
 	st, err := f.Stat()
 	if err != nil {
-		return false
+		return LevelNone
 	}
 	// A character device is a terminal for our purposes. /dev/null also
 	// qualifies, but nobody reads escape codes out of /dev/null.
-	return st.Mode()&os.ModeCharDevice != 0
+	if st.Mode()&os.ModeCharDevice == 0 {
+		return LevelNone
+	}
+
+	switch os.Getenv("COLORTERM") {
+	case "truecolor", "24bit":
+		return LevelTrue
+	}
+	if strings.Contains(term, "256") {
+		return Level256
+	}
+	return LevelBasic
 }
 
-// SetColor forces colorization on or off, overriding TTY detection. Used by
-// tests and by a future --color flag.
-func SetColor(on bool) { color = on }
+// SetColor forces colorization on or off, overriding terminal detection.
+func SetColor(on bool) {
+	if on {
+		level = LevelBasic
+		return
+	}
+	level = LevelNone
+}
 
-// ColorEnabled reports whether ANSI sequences are being emitted.
-func ColorEnabled() bool { return color }
+// SetLevel pins the colour depth, for tests and for a future --color flag.
+func SetLevel(l Level) { level = l }
+
+// CurrentLevel reports the colour depth in use.
+func CurrentLevel() Level { return level }
+
+// ColorEnabled reports whether any ANSI sequences are being emitted.
+func ColorEnabled() bool { return level > LevelNone }
 
 type style string
 
@@ -73,7 +110,7 @@ const (
 )
 
 func paint(s style, text string) string {
-	if !color || text == "" {
+	if level == LevelNone || text == "" {
 		return text
 	}
 	return string(s) + text + string(reset)
@@ -86,6 +123,60 @@ func Green(s string) string  { return paint(green, s) }
 func Yellow(s string) string { return paint(yellow, s) }
 func Blue(s string) string   { return paint(blue, s) }
 func Cyan(s string) string   { return paint(cyan, s) }
+
+// The brand orange, sampled from the project logo: #EF7629. Terminals that
+// cannot show it fall back to the nearest xterm-256 orange, then to plain
+// yellow, so the splash still reads on a 16-colour tty over ssh.
+const (
+	accentTrue    = "\x1b[38;2;239;118;41m"
+	accent256     = "\x1b[38;5;208m"
+	accentDimTrue = "\x1b[38;2;158;78;27m"
+	accentDim256  = "\x1b[38;5;130m"
+)
+
+// Accent paints text in the brand orange.
+func Accent(s string) string {
+	if s == "" {
+		return s
+	}
+	switch level {
+	case LevelTrue:
+		return accentTrue + s + string(reset)
+	case Level256:
+		return accent256 + s + string(reset)
+	case LevelBasic:
+		return string(yellow) + s + string(reset)
+	default:
+		return s
+	}
+}
+
+// AccentDim paints text in a muted orange, for supporting detail that should
+// still read as part of the brand.
+func AccentDim(s string) string {
+	if s == "" {
+		return s
+	}
+	switch level {
+	case LevelTrue:
+		return accentDimTrue + s + string(reset)
+	case Level256:
+		return accentDim256 + s + string(reset)
+	case LevelBasic:
+		return string(dim) + s + string(reset)
+	default:
+		return s
+	}
+}
+
+// AccentBold paints text in the brand orange, emboldened. Used for the
+// wordmark, which is the one thing on the splash that should shout.
+func AccentBold(s string) string {
+	if s == "" || level == LevelNone {
+		return s
+	}
+	return string(bold) + Accent(s)
+}
 
 // Printf writes human output to stderr.
 func Printf(format string, args ...any) {
