@@ -185,23 +185,62 @@ func versionShort() string {
 		return version
 	}
 	bi, ok := debug.ReadBuildInfo()
-	if !ok || bi.Main.Version == "" || bi.Main.Version == "(devel)" {
+	if !ok {
 		return "dev"
 	}
-	v := bi.Main.Version
-	if !strings.HasPrefix(v, "v0.0.0-") {
-		return v
-	}
+
+	// Building from a checkout stamps the VCS state directly, which is the
+	// only source that knows whether the tree was dirty.
 	if rev := buildSetting(bi, "vcs.revision"); rev != "" {
-		if len(rev) > 7 {
-			rev = rev[:7]
-		}
-		if buildSetting(bi, "vcs.modified") == "true" {
-			return "dev (" + rev + ", dirty)"
-		}
+		return "dev (" + shortRev(rev) + dirtySuffix(bi) + ")"
+	}
+
+	v := bi.Main.Version
+	if v == "" || v == "(devel)" {
+		return "dev"
+	}
+	// `go install pkg@version` stamps no VCS info at all, but an untagged
+	// module carries its commit in the trailing field of the pseudo-version
+	// the module system synthesised for it.
+	if rev, ok := pseudoRevision(v); ok {
 		return "dev (" + rev + ")"
 	}
-	return "dev"
+	return v
+}
+
+func shortRev(rev string) string {
+	if len(rev) > 7 {
+		return rev[:7]
+	}
+	return rev
+}
+
+func dirtySuffix(bi *debug.BuildInfo) string {
+	if buildSetting(bi, "vcs.modified") == "true" {
+		return ", dirty"
+	}
+	return ""
+}
+
+// pseudoRevision pulls the commit out of a pseudo-version such as
+// v0.0.0-20260806134336-3e60315f8e99. The commit is always the final
+// dash-separated field and always twelve hex digits, in every pseudo-version
+// form the module system produces.
+func pseudoRevision(v string) (string, bool) {
+	i := strings.LastIndexByte(v, '-')
+	if i < 0 {
+		return "", false
+	}
+	last := v[i+1:]
+	if len(last) != 12 {
+		return "", false
+	}
+	for _, r := range last {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return "", false
+		}
+	}
+	return last[:7], true
 }
 
 func buildSetting(bi *debug.BuildInfo, key string) string {

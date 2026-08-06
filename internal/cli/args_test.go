@@ -91,3 +91,26 @@ func TestEditDistanceSuggestions(t *testing.T) {
 		}
 	}
 }
+
+// `go install pkg@latest` stamps no VCS information, so the only record of
+// which commit a remote install came from is the trailing field of the
+// pseudo-version the module system synthesised.
+func TestPseudoRevision(t *testing.T) {
+	ok := map[string]string{
+		"v0.0.0-20260806134336-3e60315f8e99":       "3e60315",
+		"v1.2.3-0.20260806134336-a0eaad926209":     "a0eaad9",
+		"v1.2.3-pre.0.20260806134336-abcdef123456": "abcdef1",
+	}
+	for in, want := range ok {
+		got, isPseudo := pseudoRevision(in)
+		if !isPseudo || got != want {
+			t.Errorf("pseudoRevision(%q) = %q,%v; want %q,true", in, got, isPseudo, want)
+		}
+	}
+	// Real tags are not pseudo-versions and must be shown verbatim.
+	for _, in := range []string{"v0.1.0", "v1.2.3", "", "v1.2.3-rc1", "v0.0.0-20260806134336-nothex123456"} {
+		if _, isPseudo := pseudoRevision(in); isPseudo {
+			t.Errorf("pseudoRevision(%q) treated a non-pseudo-version as one", in)
+		}
+	}
+}
