@@ -95,6 +95,20 @@ That's the whole tool.
 
 ## Commands
 
+### `wsg`
+
+With no arguments, prints the welcome screen: the logo in ASCII, the version,
+the six commands you'll actually use, and — when you're standing inside a
+workspace — a live line telling you where you are.
+
+```
+  origin · 3 worktrees · on feat-auth (2 changed)
+```
+
+Exits `0`. Colour is the logo's orange, degraded to the nearest 256-colour
+orange, then to plain yellow, then to nothing at all off a TTY or under
+`NO_COLOR`.
+
 ### `wsg init [url]`
 
 Sets up a workspace in the current directory. With a URL, also clones. Refuses
