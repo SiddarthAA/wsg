@@ -151,6 +151,21 @@ func (e *env) commitTo(branch, file, content string) {
 	e.git(e.seed, "push", "-q", "origin", branch)
 }
 
+// tempDir is t.TempDir() with symlinks resolved.
+//
+// Always use this rather than t.TempDir() directly when the path will be
+// compared against something wsg printed. On macOS the temp root lives under
+// /var, which is a symlink to /private/var, while wsg canonicalises paths on
+// purpose — so the two forms disagree there and nowhere else.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		return resolved
+	}
+	return dir
+}
+
 // newEnv builds an upstream repo with the given extra branches and a wsg
 // workspace initialised against it.
 func newEnv(t *testing.T, branches ...string) *env {
@@ -163,15 +178,7 @@ func newEnv(t *testing.T, branches ...string) *env {
 	ui.SetColor(false)
 	t.Setenv(shell.EnvVar, "")
 
-	// Resolve the temp root before deriving any path from it. On macOS
-	// t.TempDir() hands back /var/folders/..., and /var is a symlink to
-	// /private/var — while wsg canonicalises paths on purpose, so that it can
-	// tell whether the cwd is inside a worktree. Comparing wsg's output
-	// against an unresolved path fails on macOS and nowhere else.
-	base := t.TempDir()
-	if resolved, err := filepath.EvalSymlinks(base); err == nil {
-		base = resolved
-	}
+	base := tempDir(t)
 	e := &env{
 		t:      t,
 		origin: filepath.Join(base, "origin.git"),
