@@ -79,3 +79,26 @@ func TestEmittedHooksAreSyntacticallyValid(t *testing.T) {
 		}
 	}
 }
+
+// The hook must change directory through `builtin cd`, never plain `cd`.
+// Directory jumpers such as zoxide replace `cd` with an alias that treats its
+// argument as a search query, so a plain `cd` to an absolute path fails with
+// "no match found" and the user is silently left where they started.
+func TestHooksBypassDirectoryJumpers(t *testing.T) {
+	e := newEnv(t)
+	for _, sh := range []string{"bash", "zsh", "fish"} {
+		stdout, _, code := e.run(e.path("main"), "shell-init", sh)
+		if code != 0 {
+			t.Fatalf("shell-init %s: exit %d", sh, code)
+		}
+		if !strings.Contains(stdout, "builtin cd") {
+			t.Errorf("%s hook does not use 'builtin cd':\n%s", sh, stdout)
+		}
+		for _, line := range strings.Split(stdout, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "cd ") {
+				t.Errorf("%s hook uses a bare cd, which zoxide would intercept: %q", sh, trimmed)
+			}
+		}
+	}
+}

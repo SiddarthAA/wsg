@@ -45,7 +45,7 @@ func HintIfMissing(dir string) {
 // Script returns the hook source for the named shell.
 func Script(name string) (string, error) {
 	switch name {
-	case "bash", "zsh", "sh", "ksh":
+	case "bash", "zsh", "ksh":
 		return posixHook, nil
 	case "fish":
 		return fishHook, nil
@@ -60,6 +60,12 @@ func Shells() string { return "bash|zsh|fish" }
 
 // posixHook works unmodified in bash, zsh and ksh. `local` is not POSIX, but
 // every shell that reaches this branch supports it.
+//
+// The change of directory goes through `builtin cd` rather than plain `cd`.
+// Directory jumpers — zoxide, autojump, z — replace `cd` with an alias or
+// function that treats its argument as a search query, so a plain `cd` to an
+// absolute path fails with "no match found" and the user is silently left
+// where they were.
 const posixHook = `# wsg shell integration. Regenerate with: wsg shell-init zsh
 wsg() {
   local _wsg_file _wsg_rc
@@ -70,7 +76,7 @@ wsg() {
   WSG_CD_FILE="$_wsg_file" command wsg "$@"
   _wsg_rc=$?
   if [ -s "$_wsg_file" ]; then
-    cd -- "$(cat "$_wsg_file")" || _wsg_rc=$?
+    builtin cd -- "$(cat "$_wsg_file")" || _wsg_rc=$?
   fi
   rm -f "$_wsg_file"
   return $_wsg_rc
@@ -94,7 +100,7 @@ function wsg --description "wsg with directory switching"
     command wsg $argv
     set -l __wsg_rc $status
     if test -s "$__wsg_file"
-        cd (cat "$__wsg_file")
+        builtin cd (cat "$__wsg_file")
     end
     rm -f "$__wsg_file"
     return $__wsg_rc
