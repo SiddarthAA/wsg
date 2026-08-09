@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -96,25 +97,34 @@ func (w *Workspace) RunPostCreate(dir, branch string) error {
 		"WSG_BASE="+w.Base(),
 		"WSG_SHARED="+w.Shared(),
 	)
-	for _, line := range cmds {
+	// Output is captured rather than streamed. A successful `pnpm install`
+	// has nothing to say that is worth scrolling a switch off the screen, and
+	// a failed one needs every line of it.
+	for i, line := range cmds {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		ui.Printf("%s %s\n", ui.Dim("›"), ui.Dim(line))
+		step := ui.Start(line)
+
+		var out bytes.Buffer
 		cmd := exec.Command("sh", "-c", line)
 		cmd.Dir = dir
 		cmd.Env = env
-		cmd.Stdout = os.Stderr // human output belongs on stderr
-		cmd.Stderr = os.Stderr
+		cmd.Stdout = &out
+		cmd.Stderr = &out
 		cmd.Stdin = nil
+
 		if err := cmd.Run(); err != nil {
+			step.Fail("")
 			code := 1
 			if ee, ok := err.(*exec.ExitError); ok {
 				code = ee.ExitCode()
 			}
-			return wsgerr.Errorf("post_create failed (exit %d): %s", code, line).
-				WithHint("the folder was kept; fix it and re-run, or use --no-hooks to skip")
+			ui.Block(out.String())
+			return wsgerr.Errorf("post_create failed at step %d of %d (exit %d)", i+1, len(cmds), code).
+				WithHint("%s/ was kept — fix it and re-run, or use --no-hooks to skip", filepath.Base(dir))
 		}
+		step.Done("")
 	}
 	return nil
 }

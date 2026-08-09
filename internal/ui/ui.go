@@ -299,3 +299,30 @@ func Plural(n int) string {
 	}
 	return "s"
 }
+
+// Block prints captured sub-process output as clearly subordinate: indented,
+// dimmed, and fenced so it cannot be mistaken for wsg's own voice.
+//
+// Long output is trimmed from the front — a failure explains itself at the end,
+// and the first two hundred lines of a package manager warming up do not.
+func Block(text string) {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return
+	}
+	const maxLines = 40
+	trimmed := 0
+	if len(lines) > maxLines {
+		trimmed = len(lines) - maxLines
+		lines = lines[trimmed:]
+	}
+	rule := Dim("  " + strings.Repeat("─", 46))
+	fmt.Fprintln(Err, rule)
+	if trimmed > 0 {
+		fmt.Fprintf(Err, "  %s\n", Dim(fmt.Sprintf("… %d earlier lines omitted", trimmed)))
+	}
+	for _, l := range lines {
+		fmt.Fprintf(Err, "  %s\n", Dim(l))
+	}
+	fmt.Fprintln(Err, rule)
+}

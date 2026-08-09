@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/SiddarthAA/wsg/internal/config"
 	"github.com/SiddarthAA/wsg/internal/gitx"
@@ -178,10 +180,15 @@ func clone(w *workspace.Workspace, url string, noHooks bool) error {
 		return wsgerr.Errorf("configuring fetch refspec: %v", err)
 	}
 
-	ui.Printf("%s fetching %s\n", ui.Dim("·"), ui.Dim(url))
-	if err := gitx.Stream(git, ui.Err, ui.Err, "fetch", "--prune", workspace.Remote); err != nil {
-		return wsgerr.Errorf("fetching from %s: %v", url, err)
+	// git's own progress output is in git's voice and names refs the user did
+	// not ask about. One step, one result line.
+	step := ui.Start("cloning " + repoLabel(url))
+	if err := gitx.Quiet(git, "fetch", "--prune", "--quiet", workspace.Remote); err != nil {
+		step.Fail("")
+		return wsgerr.Errorf("cloning %s: %s", url, firstLine(gitx.Stderr(err)))
 	}
+	branches, _ := gitx.Lines(git, "for-each-ref", "--format=%(refname)", "refs/remotes/"+workspace.Remote)
+	step.Done(fmt.Sprintf("%d branch%s", len(branches), plural(len(branches))))
 
 	base := w.Base()
 	remoteRef := workspace.Remote + "/" + base
@@ -207,8 +214,8 @@ func clone(w *workspace.Workspace, url string, noHooks bool) error {
 		return wsgerr.Errorf("writing config: %v", err)
 	}
 	if hint != nil {
-		ui.Printf("%s suggested post_create in %s: %s\n",
-			ui.Dim("·"), ui.Dim(workspace.ConfigFile), ui.Dim(hint.PostCreate[0]))
+		ui.Printf("%s %s\n", ui.Dim("·"),
+			ui.Dim("suggested in config: post_create = [\""+hint.PostCreate[0]+"\"]"))
 	}
 
 	path, err := w.Create(workspace.CreateOpts{
@@ -222,7 +229,8 @@ func clone(w *workspace.Workspace, url string, noHooks bool) error {
 		return err
 	}
 
-	ui.Okf("%s ready · base branch %s", ui.Bold(w.Name()), ui.Bold(base))
+	ui.Printf("%s %s  %s\n", ui.Green(ui.SymOK), ui.Bold(ui.Pad(w.Name(), 12)),
+		ui.Dim("ready · base "+base))
 	shell.RequestCD(path)
 	shell.HintIfMissing(path)
 	return nil
@@ -245,4 +253,24 @@ func requireEmpty(dir string) error {
 			WithHint("wsg init needs an empty directory; it creates one folder per branch inside it")
 	}
 	return nil
+}
+
+// repoLabel shortens a clone URL to the repository name for display, falling
+// back to the URL when it has no recognisable name.
+func repoLabel(url string) string {
+	u := strings.TrimSuffix(strings.TrimRight(url, "/"), ".git")
+	if i := strings.LastIndexAny(u, "/:"); i >= 0 && i+1 < len(u) {
+		return u[i+1:]
+	}
+	if u == "" {
+		return url
+	}
+	return u
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "es"
 }
