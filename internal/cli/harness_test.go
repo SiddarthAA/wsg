@@ -163,7 +163,15 @@ func newEnv(t *testing.T, branches ...string) *env {
 	ui.SetColor(false)
 	t.Setenv(shell.EnvVar, "")
 
+	// Resolve the temp root before deriving any path from it. On macOS
+	// t.TempDir() hands back /var/folders/..., and /var is a symlink to
+	// /private/var — while wsg canonicalises paths on purpose, so that it can
+	// tell whether the cwd is inside a worktree. Comparing wsg's output
+	// against an unresolved path fails on macOS and nowhere else.
 	base := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(base); err == nil {
+		base = resolved
+	}
 	e := &env{
 		t:      t,
 		origin: filepath.Join(base, "origin.git"),
