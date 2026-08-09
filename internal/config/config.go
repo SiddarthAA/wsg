@@ -64,29 +64,56 @@ func Load(path string) (*Config, error) {
 }
 
 // Save writes the config to path, atomically, in the README's layout.
-func Save(path string, cfg *Config) error {
+func Save(path string, cfg *Config) error { return SaveWithHint(path, cfg, nil) }
+
+// SaveWithHint is Save, additionally recording a commented suggestion for
+// settings the user might want to turn on.
+func SaveWithHint(path string, cfg *Config, hint *Suggestion) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(render(cfg)), 0o644); err != nil {
+	if err := os.WriteFile(tmp, []byte(render(cfg, hint)), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
 }
 
-func render(cfg *Config) string {
+// Suggestion is an optional commented hint written into a fresh config: the
+// install command wsg guessed from the repository. It is a comment rather than
+// a setting, so a new workspace never runs anything the user did not ask for.
+type Suggestion struct {
+	PostCreate []string
+}
+
+func render(cfg *Config, hint *Suggestion) string {
 	var b strings.Builder
 	b.WriteString("[repo]\n")
 	b.WriteString(fmt.Sprintf("url  = %s\n", quote(cfg.Repo.URL)))
 	b.WriteString(fmt.Sprintf("base = %s\n", quote(cfg.Repo.Base)))
+
 	b.WriteString("\n[worktree]\n")
-	b.WriteString("# link: symlinked from .wsg/shared/ — one file, every worktree sees it.\n")
-	b.WriteString("# copy: an independent copy per worktree, for files that genuinely differ.\n")
-	b.WriteString(fmt.Sprintf("link        = %s\n", quoteList(cfg.Worktree.Link)))
-	b.WriteString(fmt.Sprintf("copy        = %s\n", quoteList(cfg.Worktree.Copy)))
-	b.WriteString("\n# Shell commands run in each new folder, in order, stopping at the first\n")
-	b.WriteString("# failure. Skip them for one run with --no-hooks.\n")
+	b.WriteString("# A fresh folder only contains what git tracks. Anything gitignored —\n")
+	b.WriteString("# node_modules, .venv, .env — is not there until you say otherwise.\n")
+
+	b.WriteString("\n# link: symlinked from .wsg/shared/, so one file is shared by every\n")
+	b.WriteString("# folder. The right default for secrets: edit it once, everywhere sees it.\n")
+	b.WriteString("#   link = [\".env\"]\n")
+	b.WriteString(fmt.Sprintf("link = %s\n", quoteList(cfg.Worktree.Link)))
+
+	b.WriteString("\n# copy: an independent copy per folder, for the rare file that genuinely\n")
+	b.WriteString("# differs between branches.\n")
+	b.WriteString("#   copy = [\"local.db\"]\n")
+	b.WriteString(fmt.Sprintf("copy = %s\n", quoteList(cfg.Worktree.Copy)))
+
+	b.WriteString("\n# post_create: shell commands run in each new folder, in order, stopping\n")
+	b.WriteString("# at the first failure. Skip them for one run with --no-hooks.\n")
+	if hint != nil && len(hint.PostCreate) > 0 {
+		b.WriteString("# This repository looks like it wants:\n")
+		b.WriteString("#   post_create = " + quoteList(hint.PostCreate) + "\n")
+	} else {
+		b.WriteString("#   post_create = [\"npm install\"]\n")
+	}
 	b.WriteString(fmt.Sprintf("post_create = %s\n", quoteList(cfg.Worktree.PostCreate)))
 	return b.String()
 }

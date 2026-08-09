@@ -164,7 +164,7 @@ func probeRemote(url string) (string, error) {
 // The fetch refspec is set explicitly rather than relying on `git clone --bare`,
 // which would populate refs/heads/* with every remote branch. Keeping local
 // heads to only the branches that have folders is what makes switch's
-// resolution order and `wsg clean` mean what they say.
+// resolution order means what it says.
 func clone(w *workspace.Workspace, url string, noHooks bool) error {
 	git := w.GitDir()
 	if err := gitx.Quiet(git, "remote", "add", workspace.Remote, url); err != nil {
@@ -194,14 +194,21 @@ func clone(w *workspace.Workspace, url string, noHooks bool) error {
 
 	w.WarnFeatures(remoteRef)
 
+	// The guessed install step is written in as a comment, never as an active
+	// setting. A fresh workspace should not run anything the user did not ask
+	// for, and the guess is a starting point rather than an answer.
+	var hint *config.Suggestion
 	if files, err := gitx.Lines(git, "ls-tree", "--name-only", remoteRef); err == nil {
 		if cmds := config.DetectPostCreate(files); len(cmds) > 0 {
-			w.Config.Worktree.PostCreate = cmds
-			if err := w.SaveConfig(); err != nil {
-				return err
-			}
-			ui.Printf("%s post_create: %s\n", ui.Dim("·"), ui.Dim(cmds[0]))
+			hint = &config.Suggestion{PostCreate: cmds}
 		}
+	}
+	if err := config.SaveWithHint(w.ConfigPath(), w.Config, hint); err != nil {
+		return wsgerr.Errorf("writing config: %v", err)
+	}
+	if hint != nil {
+		ui.Printf("%s suggested post_create in %s: %s\n",
+			ui.Dim("·"), ui.Dim(workspace.ConfigFile), ui.Dim(hint.PostCreate[0]))
 	}
 
 	path, err := w.Create(workspace.CreateOpts{
