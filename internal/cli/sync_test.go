@@ -237,3 +237,34 @@ func TestFetchChangesNoFiles(t *testing.T) {
 		t.Error("fetch did not record FETCH_HEAD")
 	}
 }
+
+// Deleting a folder with rm -rf leaves git metadata pointing at nothing, which
+// silently blocks recreating that branch's folder. sync is the one command that
+// walks every folder, so it is where the stale entry gets noticed and cleared.
+func TestSyncPrunesHandDeletedFolder(t *testing.T) {
+	e := newEnv(t)
+	e.mustRun(e.path("main"), "switch", "-c", "spike", "--no-hooks")
+	if err := os.RemoveAll(e.path("spike")); err != nil {
+		t.Fatal(err)
+	}
+
+	stderr := e.mustRunStderr(e.path("main"), "sync")
+	if !strings.Contains(stderr, "pruned") {
+		t.Errorf("expected the stale folder to be reported as pruned:\n%s", stderr)
+	}
+
+	list := e.git(e.path(".wsg", "repo.git"), "worktree", "list")
+	if strings.Contains(list, "spike") {
+		t.Errorf("stale worktree metadata survived sync:\n%s", list)
+	}
+	// Pruning clears metadata only; the branch itself must survive so the
+	// folder can be recreated with its commits intact.
+	if b := e.git(e.path(".wsg", "repo.git"), "branch", "--list", "spike"); b == "" {
+		t.Error("sync deleted the branch, not just the stale folder metadata")
+	}
+	// And recreating it must now work.
+	e.mustRun(e.path("main"), "switch", "spike", "--no-hooks")
+	if !e.exists("spike") {
+		t.Error("folder could not be recreated after pruning")
+	}
+}

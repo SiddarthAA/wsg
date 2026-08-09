@@ -113,7 +113,9 @@ func TestSplashOutsideWorkspaceSuggestsInit(t *testing.T) {
 // than an error — it is a welcome screen, not a status check.
 func TestSplashSurvivesEmptyWorkspace(t *testing.T) {
 	e := newEnv(t)
-	e.mustRun(e.path("main"), "clean", "--yes")
+	// Point the base elsewhere so the only folder can be removed.
+	e.setConfig("base", `"nothing"`)
+	e.mustRun(e.root, "delete", "main", "--force")
 
 	stdout, _, code := e.run(e.root)
 	if code != wsgerr.OK {

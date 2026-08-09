@@ -82,7 +82,6 @@ func TestEditDistanceSuggestions(t *testing.T) {
 		"swich":  "switch",
 		"switc":  "switch",
 		"dlete":  "delete",
-		"clen":   "clean",
 		"sync":   "sync",
 		"xyzzy!": "",
 	} {

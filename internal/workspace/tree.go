@@ -22,7 +22,7 @@ type Tree struct {
 	Detached bool
 
 	// Prunable means git's metadata still references a folder that is gone
-	// from disk — someone deleted it by hand. `wsg clean` clears these.
+	// from disk — someone deleted it by hand. `wsg sync` clears these.
 	Prunable  bool
 	PruneNote string
 

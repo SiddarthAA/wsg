@@ -21,6 +21,9 @@ const (
 	PullDiverged PullStatus = "diverged"
 	// PullGone means the upstream branch no longer exists on the remote.
 	PullGone PullStatus = "gone"
+	// PullPruned means the folder was deleted by hand and the leftover git
+	// metadata has been cleared.
+	PullPruned PullStatus = "pruned"
 )
 
 // Symbol returns the glyph the report uses for this status.
@@ -32,6 +35,8 @@ func (s PullStatus) Symbol() string {
 		return ui.SymSkip
 	case PullDiverged:
 		return ui.SymWarn
+	case PullPruned:
+		return ui.SymPruned
 	default:
 		return ui.SymGone
 	}
@@ -56,7 +61,7 @@ func (w *Workspace) Pull(t *Tree) PullResult {
 
 	switch {
 	case t.Prunable:
-		r.Status, r.Detail = PullGone, "folder missing on disk"
+		r.Status, r.Detail = PullPruned, "folder deleted by hand"
 		return r
 	case t.Detached || t.Branch == "":
 		r.Status, r.Detail = PullSkipped, "detached HEAD"
@@ -100,23 +105,38 @@ func (w *Workspace) Pull(t *Tree) PullResult {
 	return r
 }
 
-// PullAll fast-forwards every folder in the workspace.
+// PullAll fast-forwards every folder in the workspace, and clears the git
+// metadata left behind by any folder that was deleted by hand.
+//
+// Pruning lives here rather than in a command of its own because sync already
+// walks every folder: it is the one place that reliably notices, and a stale
+// entry silently blocks recreating that branch's folder later.
 func (w *Workspace) PullAll(trees []Tree) []PullResult {
 	res := make([]PullResult, 0, len(trees))
+	pruned := false
 	for i := range trees {
-		res = append(res, w.Pull(&trees[i]))
+		r := w.Pull(&trees[i])
+		pruned = pruned || r.Status == PullPruned
+		res = append(res, r)
+	}
+	if pruned {
+		// Best-effort: the report has already told the user what happened,
+		// and a failure here costs nothing they were relying on.
+		_ = gitx.Quiet(w.GitDir(), "worktree", "prune")
 	}
 	return res
 }
 
 // Tally counts a report by status, for the summary line.
-func Tally(res []PullResult) (updated, skipped, attention int) {
+func Tally(res []PullResult) (updated, skipped, pruned, attention int) {
 	for _, r := range res {
 		switch r.Status {
 		case PullUpdated:
 			updated++
 		case PullSkipped:
 			skipped++
+		case PullPruned:
+			pruned++
 		default:
 			attention++
 		}

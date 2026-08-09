@@ -32,6 +32,8 @@ const usageSync = `usage: wsg sync [--json]
 
 Runs fetch, then pull --all. This is the one you will type.
 
+Also clears the git metadata left behind by folders you deleted by hand.
+
   --json   structured output on stdout, human text on stderr
 
 Exits 4 if any folder has diverged.
@@ -153,13 +155,16 @@ type jsonSync struct {
 // findings, not errors, and a script that treats them as failures would break
 // on a perfectly healthy workspace.
 func report(w *workspace.Workspace, res []workspace.PullResult, fetched, asJSON bool) error {
-	updated, skipped, attention := workspace.Tally(res)
+	updated, skipped, pruned, attention := workspace.Tally(res)
 
 	if asJSON {
 		out := jsonSync{
 			Fetched: fetched,
 			Results: res,
-			Summary: map[string]int{"updated": updated, "skipped": skipped, "attention": attention},
+			Summary: map[string]int{
+				"updated": updated, "skipped": skipped,
+				"pruned": pruned, "attention": attention,
+			},
 		}
 		if out.Results == nil {
 			out.Results = []workspace.PullResult{}
@@ -180,7 +185,7 @@ func report(w *workspace.Workspace, res []workspace.PullResult, fetched, asJSON 
 		if len(res) > 0 {
 			ui.Println()
 		}
-		ui.Printf("%s\n", summaryLine(updated, skipped, attention))
+		ui.Printf("%s\n", summaryLine(updated, skipped, pruned, attention))
 	}
 
 	// The report above already named every diverged folder and what to do
@@ -199,6 +204,8 @@ func colorSymbol(s workspace.PullStatus) string {
 		return ui.Dim(s.Symbol())
 	case workspace.PullDiverged:
 		return ui.Yellow(s.Symbol())
+	case workspace.PullPruned:
+		return ui.Dim(s.Symbol())
 	default:
 		return ui.Red(s.Symbol())
 	}
@@ -213,15 +220,20 @@ func detailText(r workspace.PullResult) string {
 		return r.Detail
 	case workspace.PullSkipped:
 		return ui.Dim(fmt.Sprintf("skipped (%s)", r.Detail))
+	case workspace.PullPruned:
+		return ui.Dim(fmt.Sprintf("pruned (%s)", r.Detail))
 	default:
 		return r.Detail
 	}
 }
 
-func summaryLine(updated, skipped, attention int) string {
+func summaryLine(updated, skipped, pruned, attention int) string {
 	parts := []string{fmt.Sprintf("%d updated", updated)}
 	if skipped > 0 {
 		parts = append(parts, fmt.Sprintf("%d skipped", skipped))
+	}
+	if pruned > 0 {
+		parts = append(parts, fmt.Sprintf("%d pruned", pruned))
 	}
 	if attention > 0 {
 		parts = append(parts, ui.Yellow(fmt.Sprintf("%d need attention", attention)))

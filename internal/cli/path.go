@@ -40,7 +40,7 @@ func cmdPath(args []string) error {
 	}
 	if t.Prunable {
 		return wsgerr.Errorf("the folder for %s is missing from disk", branch).
-			WithHint("run 'wsg clean --yes' to clear it, then 'wsg switch %s' to recreate it", branch)
+			WithHint("run 'wsg sync' to clear it, then 'wsg switch %s' to recreate it", branch)
 	}
 	fmt.Fprintln(ui.Out, t.Path)
 	return nil

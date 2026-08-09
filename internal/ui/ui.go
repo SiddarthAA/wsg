@@ -19,6 +19,7 @@ const (
 	SymWarn    = "⚠"
 	SymGone    = "✗"
 	SymCurrent = "●"
+	SymPruned  = "·"
 )
 
 // Level is how much colour the destination terminal can take.

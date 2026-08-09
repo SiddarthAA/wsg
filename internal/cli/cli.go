@@ -29,14 +29,13 @@ func commands() []command {
 	return []command{
 		{"init", "set up a workspace in the current directory", usageInit, cmdInit},
 		{"add", "clone the repository into a bare workspace", usageAdd, cmdAdd},
-		{"switch", "jump to a branch's folder, creating it if needed", usageSwitch, cmdSwitch},
+		{"switch", "go to a branch; -c to create one", usageSwitch, cmdSwitch},
 		{"ls", "list every worktree with its status", usageLs, cmdLs},
 		{"path", "print a branch's folder path and nothing else", usagePath, cmdPath},
 		{"fetch", "download refs from origin, changing no files", usageFetch, cmdFetch},
 		{"pull", "fast-forward folders with what has been fetched", usagePull, cmdPull},
-		{"sync", "fetch, then fast-forward every folder", usageSync, cmdSync},
+		{"sync", "fetch, fast-forward every folder, prune stale ones", usageSync, cmdSync},
 		{"delete", "remove a folder and its local branch", usageDelete, cmdDelete},
-		{"clean", "prune stale metadata and merged branches", usageClean, cmdClean},
 		{"shell-init", "print the shell hook that lets switch move you", usageShellInit, cmdShellInit},
 	}
 }

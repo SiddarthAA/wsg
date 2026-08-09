@@ -29,8 +29,8 @@ func (w *Workspace) LastFetch() time.Time {
 // Fetch downloads refs from origin and prunes remote-tracking branches whose
 // counterparts are gone. It changes no working files.
 //
-// Pruning is not optional: `wsg clean` and sync's "upstream gone" report both
-// depend on a stale origin/* ref actually disappearing.
+// Pruning is not optional: sync's "upstream gone" report depends on a stale
+// origin/* ref actually disappearing.
 func (w *Workspace) Fetch() error {
 	if !w.Cloned() {
 		return wsgerr.Errorf("workspace has no remote configured").
