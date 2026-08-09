@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -253,5 +254,56 @@ func TestUnknownCommandSuggests(t *testing.T) {
 	stderr := e.wantCode(wsgerr.Misuse, e.path("main"), "swich")
 	if !strings.Contains(stderr, "wsg switch") {
 		t.Errorf("expected a suggestion for 'switch': %s", stderr)
+	}
+}
+
+// `wsg init` with no URL leaves a workspace with no repository; `wsg add`
+// attaches one later. The whole flow had no coverage at all.
+func TestBareInitThenAdd(t *testing.T) {
+	e := newEnv(t)
+	dir := t.TempDir()
+
+	e.mustRun(dir, "init")
+	if _, err := os.Stat(filepath.Join(dir, ".wsg", "config.toml")); err != nil {
+		t.Fatalf("bare init wrote no config: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "main")); err == nil {
+		t.Error("bare init created a worktree despite having no repository")
+	}
+
+	// Until a repository is attached there is nothing to switch to.
+	stderr := e.wantCode(wsgerr.General, dir, "switch", "-c", "foo")
+	if !strings.Contains(stderr, "no repository") {
+		t.Errorf("unexpected message before add: %s", stderr)
+	}
+
+	e.mustRun(dir, "add", e.origin, "--no-hooks")
+	if _, err := os.Stat(filepath.Join(dir, "main", "README.md")); err != nil {
+		t.Fatalf("add did not create the base worktree: %v", err)
+	}
+
+	// One repository per workspace.
+	stderr = e.wantCode(wsgerr.General, dir, "add", e.origin)
+	if !strings.Contains(stderr, "already tracks") {
+		t.Errorf("second add should have been refused: %s", stderr)
+	}
+}
+
+func TestVersionIsReportedOnStdout(t *testing.T) {
+	e := newEnv(t)
+	for _, flag := range []string{"--version", "-V", "version"} {
+		stdout, stderr, code := e.run(e.path("main"), flag)
+		if code != wsgerr.OK {
+			t.Fatalf("%s: exit %d", flag, code)
+		}
+		if stderr != "" {
+			t.Errorf("%s wrote to stderr: %q", flag, stderr)
+		}
+		if !strings.HasPrefix(stdout, "wsg ") || len(strings.TrimSpace(stdout)) < 5 {
+			t.Errorf("%s = %q, want 'wsg <version>'", flag, stdout)
+		}
+		if strings.Count(strings.TrimSpace(stdout), "\n") != 0 {
+			t.Errorf("%s should print one line, got %q", flag, stdout)
+		}
 	}
 }

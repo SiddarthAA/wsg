@@ -178,3 +178,36 @@ func TestPostCreateDetectedFromLockfile(t *testing.T) {
 		t.Errorf("pnpm not detected from the lockfile:\n%s", cfg)
 	}
 }
+
+// Replacing a linked file with a real one silently opts that folder out of
+// sharing — exactly the staleness that makes link the right default for .env.
+// The next folder created is where wsg notices, so that is where it warns.
+func TestLinkDriftIsReported(t *testing.T) {
+	e := newEnv(t)
+	e.setConfig("link", `[".env"]`)
+	e.write("main/.env", "SECRET=one\n")
+
+	// First switch seeds the store and links the base folder back to it.
+	e.mustRun(e.path("main"), "switch", "-c", "first", "--no-hooks")
+	if !e.isSymlink("main/.env") {
+		t.Fatal("base folder was not linked to the shared store")
+	}
+
+	// Something replaces the symlink with a real file.
+	if err := os.Remove(e.path("main", ".env")); err != nil {
+		t.Fatal(err)
+	}
+	e.write("main/.env", "SECRET=drifted\n")
+
+	stderr := e.mustRunStderr(e.path("main"), "switch", "-c", "second", "--no-hooks")
+	if !strings.Contains(stderr, "real file") {
+		t.Errorf("expected a drift warning:\n%s", stderr)
+	}
+	// The new folder still links to the store, and the warning is not fatal.
+	if !e.isSymlink("second/.env") {
+		t.Error("new folder was not linked despite the warning")
+	}
+	if got := e.read("second/.env"); got != "SECRET=one\n" {
+		t.Errorf("new folder got %q, want the shared store's contents", got)
+	}
+}
