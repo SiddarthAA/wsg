@@ -10,8 +10,8 @@ import (
 	"github.com/SiddarthAA/wsg/internal/wsgerr"
 )
 
-const usageSwitch = `usage: wsg switch <branch>     go to a branch that already exists
-       wsg switch -c <new>     create a new branch off the configured base
+const usageSwitch = `usage: wsg switch <branch>            go to a branch that already exists
+       wsg switch -c <new> [base]     create a branch, off base or the default
 
 Without -c, switch never invents a branch. A name resolves in order:
   1. the folder already exists      -> move you there
@@ -19,8 +19,17 @@ Without -c, switch never invents a branch. A name resolves in order:
   3. the branch exists on origin    -> create the folder and track it
   4. nothing found                  -> error
 
+With -c, an optional second name says what to branch off. It is looked up as
+origin/<base>, then a local branch, then any revision — so a tag or a commit
+works too. If it is not found, wsg fetches once and looks again.
+
+  wsg switch feat-auth               go to it, or pull it down from origin
+  wsg switch -c hotfix               new branch off the configured base
+  wsg switch -c hotfix release-2.1   new branch off release-2.1
+  wsg switch -c hotfix v1.4.0        a tag works as a base
+
 flags:
-  -c            create a new branch off the configured base
+  -c            create a new branch
   --dir <name>  folder name, when the derived one collides
   --no-fetch    skip the staleness fetch
   --no-hooks    skip post_create
@@ -37,14 +46,17 @@ func cmdSwitch(args []string) error {
 		return err
 	}
 
+	// A second name is the base to branch off, and is only meaningful when
+	// creating. Requiring -c for it is what stops a stray word turning an
+	// ordinary switch into a new branch nobody asked for.
 	switch {
 	case len(pos) == 0:
 		return wsgerr.Misusef("switch needs a branch name").WithHint("see: wsg switch --help")
-	case len(pos) > 1:
-		// Creating a branch is deliberately not something a bare `switch`
-		// can be talked into doing by accident.
-		return wsgerr.Misusef("switch takes one branch name, got %d", len(pos)).
-			WithHint("to create a branch: wsg switch -c %s", pos[0])
+	case len(pos) > 2:
+		return wsgerr.Misusef("switch takes at most two names, got %d", len(pos))
+	case len(pos) == 2 && !*create:
+		return wsgerr.Misusef("a base only applies when creating a branch").
+			WithHint("did you mean: wsg switch -c %s %s", pos[0], pos[1])
 	}
 
 	branch := pos[0]
@@ -64,7 +76,11 @@ func cmdSwitch(args []string) error {
 	}
 
 	if *create {
-		return switchCreate(w, branch, w.Base(), *dir, *noFetch, *noHooks)
+		base := w.Base()
+		if len(pos) == 2 {
+			base = pos[1]
+		}
+		return switchCreate(w, branch, base, *dir, *noFetch, *noHooks)
 	}
 	return switchResolve(w, branch, *dir, *noFetch, *noHooks)
 }
@@ -139,6 +155,16 @@ func switchCreate(w *workspace.Workspace, branch, base, dir string, noFetch, noH
 	}
 
 	start, label, err := resolveStart(w, base)
+	if err != nil && !noFetch {
+		// The staleness window can be seconds old and still miss a branch a
+		// teammate pushed a minute ago. An unknown base is exactly the case
+		// worth spending a round trip on, so fetch unconditionally and look
+		// once more before giving up.
+		ui.Printf("%s %s not found locally, fetching…\n", ui.Dim("·"), ui.Dim(base))
+		if fetchErr := w.Fetch(); fetchErr == nil {
+			start, label, err = resolveStart(w, base)
+		}
+	}
 	if err != nil {
 		return err
 	}

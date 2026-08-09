@@ -158,11 +158,17 @@ wsg switch feat-auth              # jump, or give the branch a folder
 wsg switch their-branch           # pull down a remote branch
 ```
 
-### `wsg switch -c <new>`
+### `wsg switch -c <new> [base]`
 
-Creates a branch and its folder, off your configured base. This is the only way
-switch creates anything — without `-c` it will never invent a branch, so a
-mistyped name is an error rather than a new branch you did not want.
+Creates a branch and its folder. With no base it uses your configured one. This
+is the only way switch creates anything — without `-c` it will never invent a
+branch, so a mistyped name is an error rather than a new branch you did not
+want, and a stray second word is an error rather than a base.
+
+A base is looked up as `origin/<base>`, then a local branch, then any revision —
+so a tag or a commit works too. If it is not found, wsg fetches once and looks
+again, because the 60-second staleness window can easily be newer than a branch
+a teammate pushed a minute ago.
 
 The new branch starts from `origin/<base>` when that exists, so it is branched
 off what the team has rather than off whatever your local base last
@@ -170,7 +176,9 @@ fast-forwarded to. It gets **no upstream** — `wsg switch -c hotfix` is a new
 branch, not a second name for `main`.
 
 ```sh
-wsg switch -c hotfix              # off main
+wsg switch -c hotfix              # off the configured base
+wsg switch -c hotfix release-2.1  # off another branch
+wsg switch -c hotfix v1.4.0       # off a tag
 wsg switch -c foo --no-hooks      # skip the install step
 wsg switch foo --dir custom       # pick the folder name yourself
 ```
@@ -368,9 +376,13 @@ Inside a folder you have a completely normal git repo. `git add`, `git commit`,
 
 ### No state file
 
-Everything is derived from git itself. Delete a folder with `rm -rf` and wsg
-just reports it as prunable — there's no separate bookkeeping to fall out of
-sync. Even a `--dir` custom folder name is read back out of `git worktree list`
+Everything is derived from git itself. Delete a folder with `rm -rf` and `wsg
+ls` reports it missing, `wsg sync` prunes the stale metadata, and `wsg switch`
+recreates it with its commits intact — there's no separate bookkeeping to fall
+out of sync.
+
+Whether a folder exists is checked against the filesystem rather than taken
+from git's `prunable` annotation, which older git does not report at all. Even a `--dir` custom folder name is read back out of `git worktree list`
 rather than recorded anywhere.
 
 The 60-second fetch window is the modification time of `FETCH_HEAD`.
