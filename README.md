@@ -49,9 +49,14 @@ Or from a checkout:
 go install .        # lands in $(go env GOPATH)/bin
 ```
 
-Needs **Go 1.21+** to build and a **`git` binary on `PATH`** to run. wsg drives
-real git rather than reimplementing it, so credential helpers, SSH agents and
-LFS filters behave exactly as they do by hand.
+Needs **Go 1.21+** to build, and **git 2.17+** on `PATH` to run. wsg drives real
+git rather than reimplementing it, so credential helpers, SSH agents and LFS
+filters behave exactly as they do by hand.
+
+2.17 is where `git worktree remove` landed, in 2018; everything else wsg calls
+is older still. Every distribution still receiving updates clears that easily —
+Ubuntu 20.04 ships 2.25, Debian 10 ships 2.20 — so this is a floor, not a
+warning.
 
 Then add the shell hook so `wsg switch` can actually move you into the folder:
 
@@ -410,6 +415,9 @@ guessing. Use `--dir` to pick a name.
 - **`.git` is a file**, not a directory, inside a worktree. A few tools assume
   otherwise.
 - **Unix only.** No Windows.
+- **git 2.17+.** The floor is `git worktree remove`, from 2018. wsg checks the
+  filesystem rather than trusting git's newer `prunable` annotation, so a folder
+  you delete by hand is noticed on any version.
 
 ---
 
