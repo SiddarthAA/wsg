@@ -105,8 +105,14 @@ workspace — a live line telling you where you are.
   origin · 3 worktrees · on feat-auth (2 changed)
 ```
 
-Exits `0`. Colour is the logo's orange, degraded to the nearest 256-colour
-orange, then to plain yellow, then to nothing at all off a TTY or under
+The artwork is drawn from `internal/logo/logo.jpg`, rendered at run time rather
+than baked into a string — replace that file, rebuild, and the splash changes.
+Nothing about the picture is assumed: the ink threshold is measured from the
+image, light-on-dark and dark-on-light are detected rather than configured, and
+shading is dithered into braille dot density.
+
+Exits `0`. Cells are shaded white by ink density, degraded to xterm's greyscale
+ramp, then to plain and bold white, then to nothing at all off a TTY or under
 `NO_COLOR`.
 
 ### `wsg init [url]`
