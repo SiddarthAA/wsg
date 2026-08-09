@@ -7,6 +7,9 @@
 A thin, fast layer over `git worktree` for people running parallel work —
 several features, several agents, no stepping on each other.
 
+[![ci](https://github.com/SiddarthAA/wsg/actions/workflows/ci.yml/badge.svg)](https://github.com/SiddarthAA/wsg/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/SiddarthAA/wsg)](https://github.com/SiddarthAA/wsg/releases/latest)
+
 </div>
 
 ---
@@ -37,14 +40,18 @@ physically cannot touch each other's files.
 ## Install
 
 ```sh
-go install github.com/SiddarthAA/wsg@latest
+go install github.com/SiddarthAA/wsg@latest     # or @v0.1.0 to pin
 ```
 
 Or from a checkout:
 
 ```sh
-go build -o wsg . && mv wsg ~/.local/bin/
+go install .        # lands in $(go env GOPATH)/bin
 ```
+
+Needs **Go 1.21+** to build and a **`git` binary on `PATH`** to run. wsg drives
+real git rather than reimplementing it, so credential helpers, SSH agents and
+LFS filters behave exactly as they do by hand.
 
 Then add the shell hook so `wsg switch` can actually move you into the folder:
 
@@ -396,12 +403,33 @@ guessing. Use `--dir` to pick a name.
 
 ```sh
 go build ./...
-go test ./...          # drives real git repos in temp dirs
-go test -race ./...
+go test -race ./...                        # drives real git repos in temp dirs
+go test -coverpkg=./... -cover ./...       # ~79% across every package
 ```
 
-Requires a `git` binary on `PATH` — wsg shells out to real git so credential
-helpers, SSH agents and LFS filters behave exactly as they do by hand.
+Most of the suite is integration tests: each one builds a real upstream
+repository and a real workspace under `t.TempDir()`. wsg is a thin layer over
+git, so stubbing git out would test almost nothing that matters — worktree
+bookkeeping, tracking configuration and fast-forward rules are exactly where
+the behaviour lives.
+
+A few things worth knowing if you are changing tests:
+
+- Concurrency is proven with real processes. `TestMain` re-execs the test
+  binary as `wsg`, because the workspace lock is a file lock and goroutines
+  might share an open file description.
+- The emitted shell hooks are parsed by the shells they target. Any shell that
+  is not installed is skipped, so run the suite where `bash`, `zsh` and `fish`
+  all exist — CI does.
+- The logo renderer has no golden file. Artwork changes constantly, so the
+  tests assert invariants instead: the block stays rectangular, keeps the
+  source aspect ratio, and actually contains ink.
+
+### Contributing
+
+`main` is protected: no direct pushes, and CI on linux and macOS must be green
+before a pull request can merge. PRs land by rebase, so each commit stays on
+`main` individually — please keep them separately buildable.
 
 ---
 
