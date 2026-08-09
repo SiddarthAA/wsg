@@ -77,14 +77,28 @@ func (w *Workspace) Trees() ([]Tree, error) {
 		if err != nil {
 			dir = filepath.Base(path)
 		}
+		// Whether a folder exists is a filesystem fact, so check it rather
+		// than relying on git to volunteer it. Older git does not report
+		// `prunable` in --porcelain at all, and without this wsg would treat
+		// a deleted folder as live: ls calls it unreadable, sync claims it
+		// was skipped for having no upstream, and switch reports success
+		// while sending the shell into a directory that is not there.
+		prunable, pruneNote := r.Prunable, r.PruneNote
+		if _, err := os.Stat(path); err != nil {
+			prunable = true
+			if pruneNote == "" {
+				pruneNote = "folder deleted by hand"
+			}
+		}
+
 		res = append(res, Tree{
 			Path:      path,
 			Dir:       dir,
 			Branch:    r.Branch,
 			Head:      r.Head,
 			Detached:  r.Detached,
-			Prunable:  r.Prunable,
-			PruneNote: r.PruneNote,
+			Prunable:  prunable,
+			PruneNote: pruneNote,
 			Locked:    r.Locked,
 			LockNote:  r.LockNote,
 		})
