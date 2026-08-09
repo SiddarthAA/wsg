@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -73,39 +74,70 @@ func TestPlural(t *testing.T) {
 	}
 }
 
-// The brand orange must degrade rather than disappear: 24-bit terminals get
-// the exact logo colour, 256-colour terminals the nearest orange, 16-colour
-// terminals plain yellow, and everything else no escapes at all.
-func TestAccentDegradesByLevel(t *testing.T) {
+// The artwork's shading must degrade rather than disappear: 24-bit terminals
+// get a full grey ramp, 256-colour terminals xterm's greyscale cube, 16-colour
+// terminals plain and bold white, and everything else no escapes at all.
+func TestGlowDegradesByLevel(t *testing.T) {
 	defer SetColor(false)
 
-	cases := []struct {
+	for _, tc := range []struct {
 		level Level
 		want  string
 	}{
-		{LevelTrue, "\x1b[38;2;239;118;41m"},
-		{Level256, "\x1b[38;5;208m"},
-		{LevelBasic, "\x1b[33m"},
-	}
-	for _, tc := range cases {
+		{LevelTrue, "\x1b[38;2;"},
+		{Level256, "\x1b[38;5;"},
+		{LevelBasic, "\x1b[37m"},
+	} {
 		SetLevel(tc.level)
-		got := Accent("wsg")
+		got := Glow(0, "art")
 		if !strings.HasPrefix(got, tc.want) {
-			t.Errorf("level %d: Accent = %q, want prefix %q", tc.level, got, tc.want)
-		}
-		if !strings.HasSuffix(got, "\x1b[0m") {
-			t.Errorf("level %d: Accent did not reset: %q", tc.level, got)
+			t.Errorf("level %d: Glow = %q, want prefix %q", tc.level, got, tc.want)
 		}
 		if Width(got) != 3 {
-			t.Errorf("level %d: Accent changed visible width to %d", tc.level, Width(got))
+			t.Errorf("level %d: Glow changed visible width to %d", tc.level, Width(got))
 		}
 	}
 
+	// Brightness must actually increase across the ramp, or the "glow" is a
+	// flat fill with extra escape sequences.
+	SetLevel(LevelTrue)
+	var last int
+	for b := 0; b < GlowSteps; b++ {
+		var r, g, bl int
+		if _, err := fmt.Sscanf(Glow(b, "x"), "\x1b[38;2;%d;%d;%dm", &r, &g, &bl); err != nil {
+			t.Fatalf("bucket %d: unparseable escape %q", b, Glow(b, "x"))
+		}
+		if b > 0 && r <= last {
+			t.Errorf("bucket %d is no brighter than %d (%d vs %d)", b, b-1, r, last)
+		}
+		last = r
+	}
+
 	SetLevel(LevelNone)
-	if got := Accent("wsg"); got != "wsg" {
+	if got := Glow(4, "art"); got != "art" {
 		t.Errorf("LevelNone emitted escapes: %q", got)
 	}
-	if got := AccentBold("wsg"); got != "wsg" {
-		t.Errorf("LevelNone AccentBold emitted escapes: %q", got)
+	if got := Bright("wsg"); got != "wsg" {
+		t.Errorf("LevelNone Bright emitted escapes: %q", got)
+	}
+}
+
+func TestGlowBucketCoversTheRange(t *testing.T) {
+	if got := GlowBucket(0); got != 0 {
+		t.Errorf("GlowBucket(0) = %d, want 0", got)
+	}
+	if got := GlowBucket(255); got != GlowSteps-1 {
+		t.Errorf("GlowBucket(255) = %d, want %d", got, GlowSteps-1)
+	}
+	prev := -1
+	for v := 0; v < 256; v++ {
+		b := GlowBucket(uint8(v))
+		if b < prev {
+			t.Fatalf("GlowBucket is not monotonic at %d", v)
+		}
+		if b < 0 || b >= GlowSteps {
+			t.Fatalf("GlowBucket(%d) = %d, out of range", v, b)
+		}
+		prev = b
 	}
 }

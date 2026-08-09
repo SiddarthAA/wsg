@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SiddarthAA/wsg/internal/logo"
 	"github.com/SiddarthAA/wsg/internal/ui"
 	"github.com/SiddarthAA/wsg/internal/wsgerr"
 )
@@ -28,27 +29,51 @@ func TestBareWsgPrintsSplashAndExitsZero(t *testing.T) {
 			t.Errorf("splash is missing %q:\n%s", want, stdout)
 		}
 	}
-	// The artwork and the wordmark should both be there.
-	if !strings.Contains(stdout, catArt[2]) {
-		t.Error("cat artwork missing from the splash")
-	}
 	if !strings.Contains(stdout, wordmark[2]) {
 		t.Error("wordmark missing from the splash")
 	}
+	// The logo is drawn from the embedded image, so its exact rows are not
+	// hard-coded here — but they must actually appear.
+	art := logo.Render(logoCols)
+	if len(art) == 0 {
+		t.Fatal("logo rendered nothing")
+	}
+	if !strings.Contains(stdout, art[len(art)/2]) {
+		t.Error("logo artwork missing from the splash")
+	}
 }
 
-// The layout puts the art and the wordmark side by side, so a ragged edit to
-// either block would visibly skew the header.
+// The logo sits to the left of the text, so a ragged row would skew every line
+// of the header. Braille pads short rows with U+2800 to keep the block square.
 func TestSplashBlocksAreRectangular(t *testing.T) {
-	if len(catArt) != len(wordmark) {
-		t.Fatalf("art is %d rows, wordmark is %d; they must match", len(catArt), len(wordmark))
-	}
-	for name, block := range map[string][]string{"catArt": catArt, "wordmark": wordmark} {
+	for name, block := range map[string][]string{
+		"logo":     logo.Render(logoCols),
+		"wordmark": wordmark,
+	} {
+		if len(block) == 0 {
+			t.Fatalf("%s is empty", name)
+		}
 		want := ui.Width(block[0])
 		for i, line := range block {
 			if got := ui.Width(line); got != want {
 				t.Errorf("%s row %d is %d wide, row 0 is %d wide:\n%q", name, i, got, want, line)
 			}
+		}
+	}
+	if got := ui.Width(logo.Render(logoCols)[0]); got != logoCols {
+		t.Errorf("logo rendered %d columns, want %d", got, logoCols)
+	}
+}
+
+// The splash has to fit a standard terminal without wrapping, which would
+// scramble the side-by-side layout entirely.
+func TestSplashFitsEightyColumns(t *testing.T) {
+	e := newEnv(t)
+	stdout, _, _ := e.run(e.path("main"))
+
+	for i, line := range strings.Split(stdout, "\n") {
+		if w := ui.Width(line); w > 80 {
+			t.Errorf("line %d is %d columns wide, over the 80 budget:\n%s", i, w, line)
 		}
 	}
 }
@@ -105,14 +130,9 @@ func TestSplashHasNoEscapeCodesWhenColorDisabled(t *testing.T) {
 	if strings.Contains(stdout, "\x1b") {
 		t.Error("splash emitted ANSI escapes with colour disabled")
 	}
-	// And no trailing whitespace on any line.
 	for i, line := range strings.Split(strings.TrimRight(stdout, "\n"), "\n") {
-		if line != strings.TrimRight(line, " ") && strings.TrimSpace(line) != "" {
-			// The art blocks are intentionally padded; only the text rows
-			// below them are checked.
-			if i > len(catArt) {
-				t.Errorf("line %d has trailing whitespace: %q", i, line)
-			}
+		if strings.HasSuffix(line, " ") {
+			t.Errorf("line %d has trailing whitespace: %q", i, line)
 		}
 	}
 }

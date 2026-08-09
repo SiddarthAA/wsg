@@ -5,27 +5,17 @@ import (
 	"os"
 	"strings"
 
+	"github.com/SiddarthAA/wsg/internal/logo"
 	"github.com/SiddarthAA/wsg/internal/ui"
 	"github.com/SiddarthAA/wsg/internal/workspace"
 )
 
-// The two cats from the project logo: a bat-eared one with the emblem on its
-// chest, and one wearing a bow.
-//
-// This is drawn by hand rather than traced from the logo. The artwork is
-// stippled — its lines are made of scattered dots — so every downscale to
-// terminal size averages into grey mush, whatever the dithering. A deliberate
-// 26-column drawing reads at a glance where a faithful one does not.
-var catArt = []string{
-	`   /\    /\       /\_/\   `,
-	`  /  \__/  \   ⋈ ( ◉ᴥ◉ )  `,
-	` ( ◉   ᴥ   ◉ )    > ‿ <   `,
-	`  \    ‿    /    /|   |\  `,
-	`  /|‾‾(▼)‾‾|\   (_|   |_) `,
-	` (_|_______|_)            `,
-}
+// logoCols is how wide the logo is drawn. Braille packs a 2x4 pixel grid into
+// every cell, so twenty columns carry forty by eighty pixels of detail — enough
+// for the artwork to read at a glance without the splash filling the screen.
+const logoCols = 20
 
-// wordmark is "wsg" in a block face, sized to stand beside the cats.
+// wordmark is "wsg" in a block face, sized to stand beside the logo.
 var wordmark = []string{
 	`██╗    ██╗███████╗ ██████╗ `,
 	`██║    ██║██╔════╝██╔════╝ `,
@@ -38,17 +28,12 @@ var wordmark = []string{
 // featured is the short list the splash shows. The full set is behind --help;
 // a welcome screen that lists all eleven commands teaches nothing about which
 // ones matter.
-//
-// Ordered so the two rendered columns each read top-to-bottom: the left column
-// is the things that make and move folders, the right is the things that
-// inspect and tidy them.
 var featured = [][2]string{
 	{"init", "set up a workspace here"},
 	{"switch", "jump to a branch's folder"},
-	{"path", "print a folder's path"},
-
 	{"ls", "list every worktree"},
 	{"sync", "catch everything up"},
+	{"path", "print a folder's path"},
 	{"delete", "remove a folder"},
 }
 
@@ -59,50 +44,98 @@ const tagline = "one folder per branch. work on everything at once."
 // It goes to stdout and exits zero: this is the output the user asked for, not
 // a complaint about a missing argument.
 func splash() error {
-	var b strings.Builder
-
-	for i := range catArt {
-		b.WriteString("  ")
-		b.WriteString(ui.Accent(catArt[i]))
-		b.WriteString("  ")
-		b.WriteString(ui.AccentBold(wordmark[i]))
-		b.WriteString("\n")
-	}
-
-	b.WriteString("\n  ")
-	b.WriteString(ui.Dim(tagline))
-	b.WriteString(ui.Dim("  ·  "))
-	b.WriteString(ui.AccentDim(versionShort()))
-	b.WriteString("\n\n")
-
-	// Two columns, so the six commands read as one compact block.
-	nameW, descW := 0, 0
-	for _, c := range featured {
-		nameW = max(nameW, len(c[0]))
-		descW = max(descW, len(c[1]))
-	}
-	half := (len(featured) + 1) / 2
-	for i := 0; i < half; i++ {
-		line := "  " + commandCell(featured[i], nameW, descW)
-		if j := i + half; j < len(featured) {
-			line += "   " + commandCell(featured[j], nameW, descW)
-		}
-		b.WriteString(trimRight(line))
-		b.WriteString("\n")
-	}
-
-	b.WriteString("\n")
-	b.WriteString(contextLine())
-	b.WriteString("\n  ")
-	b.WriteString(ui.Dim("wsg <command> --help") + ui.Dim("  ·  ") + ui.Dim("11 commands in total"))
-	b.WriteString("\n")
-
-	fmt.Fprint(ui.Out, b.String())
+	art := glowArt(logo.RenderCells(logoCols))
+	lines := sideBySide(art, logoCols, textBlock(), 3)
+	fmt.Fprintln(ui.Out, strings.Join(lines, "\n"))
 	return nil
 }
 
-func commandCell(c [2]string, nameW, descW int) string {
-	return ui.Pad(ui.Bold(c[0]), nameW) + "  " + ui.Pad(ui.Dim(c[1]), descW)
+// glowArt shades each row by ink density, so the artwork reads with depth
+// rather than as a flat silhouette.
+//
+// Cells of equal brightness are emitted as one run, which turns what would be
+// one escape sequence per character into a handful per line.
+func glowArt(rows [][]logo.Cell) []string {
+	out := make([]string, len(rows))
+	var b strings.Builder
+	for i, row := range rows {
+		b.Reset()
+		for j := 0; j < len(row); {
+			bucket := ui.GlowBucket(row[j].Level)
+			k := j
+			for k < len(row) && ui.GlowBucket(row[k].Level) == bucket {
+				k++
+			}
+			run := make([]rune, 0, k-j)
+			for _, c := range row[j:k] {
+				run = append(run, c.R)
+			}
+			b.WriteString(ui.Glow(bucket, string(run)))
+			j = k
+		}
+		out[i] = b.String()
+	}
+	return out
+}
+
+// textBlock is everything that sits to the right of the logo.
+//
+// The commands run in a single column rather than two. The logo is portrait, so
+// the text has height to spare and no need to buy it back by going wide — and
+// two columns pushed the whole splash past eighty characters.
+func textBlock() []string {
+	out := make([]string, 0, len(wordmark)+len(featured)+6)
+	for i, l := range wordmark {
+		line := ui.Bright(l)
+		if i == len(wordmark)-1 {
+			line += "  " + ui.Dim(versionShort())
+		}
+		out = append(out, line)
+	}
+	out = append(out, "", ui.Dim(tagline), "")
+
+	nameW := 0
+	for _, c := range featured {
+		nameW = max(nameW, len(c[0]))
+	}
+	for _, c := range featured {
+		out = append(out, ui.Pad(ui.Bold(c[0]), nameW)+"  "+ui.Dim(c[1]))
+	}
+
+	return append(out,
+		"",
+		contextLine(),
+		ui.Dim("wsg <command> --help")+ui.Dim("  ·  ")+ui.Dim("11 commands in total"),
+	)
+}
+
+// sideBySide lays the text out to the right of the artwork, centring the
+// shorter of the two blocks against the taller one.
+//
+// Every line of art is exactly leftWidth runes wide — braille pads with U+2800
+// rather than leaving lines short — so the text column starts at a fixed offset
+// without any measuring.
+func sideBySide(left []string, leftWidth int, right []string, gap int) []string {
+	pad := strings.Repeat(" ", gap)
+	blank := strings.Repeat(string(logo.Blank), leftWidth)
+
+	height := max(len(left), len(right))
+	leftTop := (height - len(left)) / 2
+	rightTop := (height - len(right)) / 2
+
+	out := make([]string, 0, height+2)
+	out = append(out, "")
+	for i := 0; i < height; i++ {
+		l, r := blank, ""
+		if j := i - leftTop; j >= 0 && j < len(left) {
+			l = left[j]
+		}
+		if j := i - rightTop; j >= 0 && j < len(right) {
+			r = right[j]
+		}
+		out = append(out, trimRight("  "+l+pad+r))
+	}
+	return append(out, "")
 }
 
 // contextLine tells the user where they are standing. Inside a workspace that
@@ -113,20 +146,20 @@ func commandCell(c [2]string, nameW, descW int) string {
 func contextLine() string {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "  " + ui.Dim("wsg init <url>") + ui.Dim("   to create a workspace")
+		return ui.Dim("wsg init <url>") + ui.Dim("   to create a workspace")
 	}
 	w, err := workspace.Open(cwd)
 	if err != nil {
-		return "  " + ui.Dim("no workspace here — ") + ui.Accent("wsg init <url>") + ui.Dim(" to make one")
+		return ui.Dim("no workspace here — ") + ui.Bright("wsg init <url>") + ui.Dim(" to make one")
 	}
 
 	trees, err := w.Trees()
 	if err != nil || len(trees) == 0 {
-		return "  " + ui.Accent(w.Name()) + ui.Dim(" · no worktrees yet")
+		return ui.Bright(w.Name()) + ui.Dim(" · no worktrees yet")
 	}
 
 	parts := []string{
-		ui.Accent(w.Name()),
+		ui.Bright(w.Name()),
 		ui.Dim(fmt.Sprintf("%d worktree%s", len(trees), ui.Plural(len(trees)))),
 	}
 	if cur, ok := w.TreeContaining(cwd); ok {
@@ -139,5 +172,5 @@ func contextLine() string {
 		}
 		parts = append(parts, ui.Dim("on ")+ui.Bold(t.Dir)+ui.Dim(" ("+state+")"))
 	}
-	return "  " + strings.Join(parts, ui.Dim(" · "))
+	return strings.Join(parts, ui.Dim(" · "))
 }

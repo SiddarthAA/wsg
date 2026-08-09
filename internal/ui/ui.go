@@ -31,7 +31,7 @@ const (
 	LevelBasic
 	// Level256 is the xterm-256 palette.
 	Level256
-	// LevelTrue is 24-bit colour, which renders the brand orange exactly.
+	// LevelTrue is 24-bit colour, which gives the artwork a full grey ramp.
 	LevelTrue
 )
 
@@ -124,58 +124,82 @@ func Yellow(s string) string { return paint(yellow, s) }
 func Blue(s string) string   { return paint(blue, s) }
 func Cyan(s string) string   { return paint(cyan, s) }
 
-// The brand orange, sampled from the project logo: #EF7629. Terminals that
-// cannot show it fall back to the nearest xterm-256 orange, then to plain
-// yellow, so the splash still reads on a 16-colour tty over ssh.
-const (
-	accentTrue    = "\x1b[38;2;239;118;41m"
-	accent256     = "\x1b[38;5;208m"
-	accentDimTrue = "\x1b[38;2;158;78;27m"
-	accentDim256  = "\x1b[38;5;130m"
-)
-
-// Accent paints text in the brand orange.
-func Accent(s string) string {
-	if s == "" {
-		return s
-	}
-	switch level {
-	case LevelTrue:
-		return accentTrue + s + string(reset)
-	case Level256:
-		return accent256 + s + string(reset)
-	case LevelBasic:
-		return string(yellow) + s + string(reset)
-	default:
-		return s
-	}
-}
-
-// AccentDim paints text in a muted orange, for supporting detail that should
-// still read as part of the brand.
-func AccentDim(s string) string {
-	if s == "" {
-		return s
-	}
-	switch level {
-	case LevelTrue:
-		return accentDimTrue + s + string(reset)
-	case Level256:
-		return accentDim256 + s + string(reset)
-	case LevelBasic:
-		return string(dim) + s + string(reset)
-	default:
-		return s
-	}
-}
-
-// AccentBold paints text in the brand orange, emboldened. Used for the
-// wordmark, which is the one thing on the splash that should shout.
-func AccentBold(s string) string {
+// Bright paints text in the strongest white the terminal has. Used for the
+// wordmark and for the few words on the splash that should carry weight, so
+// the whole screen stays in the monochrome register the artwork sets.
+func Bright(s string) string {
 	if s == "" || level == LevelNone {
 		return s
 	}
-	return string(bold) + Accent(s)
+	switch level {
+	case LevelTrue:
+		return "\x1b[1;38;2;255;255;255m" + s + string(reset)
+	case Level256:
+		return "\x1b[1;38;5;255m" + s + string(reset)
+	default:
+		return "\x1b[1;37m" + s + string(reset)
+	}
+}
+
+// GlowSteps is how many distinct shades Glow renders. Quantising lets the
+// caller merge neighbouring cells of equal brightness into one escape
+// sequence instead of one per character.
+const GlowSteps = 8
+
+// GlowBucket maps a 0-255 intensity onto one of GlowSteps shades.
+func GlowBucket(intensity uint8) int {
+	b := int(intensity) * GlowSteps / 256
+	if b >= GlowSteps {
+		b = GlowSteps - 1
+	}
+	return b
+}
+
+// Glow paints artwork in white, brightening with intensity so dense strokes
+// burn out and faint ones fall away into the background. Passing a bucket from
+// GlowBucket rather than a raw intensity keeps runs of equal shade together.
+//
+// The ramp is deliberately steep at the top: most of an image's cells sit in
+// the middle, and letting them all render near-white flattens the picture.
+func Glow(bucket int, s string) string {
+	if s == "" || level == LevelNone {
+		return s
+	}
+	if bucket < 0 {
+		bucket = 0
+	}
+	if bucket >= GlowSteps {
+		bucket = GlowSteps - 1
+	}
+	switch level {
+	case LevelTrue:
+		// 70 → 255 across the ramp, eased so the bright end separates.
+		v := 70 + (185*bucket)/(GlowSteps-1)
+		return "\x1b[38;2;" + itoa(v) + ";" + itoa(v) + ";" + itoa(min(255, v+6)) + "m" + s + string(reset)
+	case Level256:
+		// xterm's 24-step grayscale ramp runs 232 (near black) to 255 (white).
+		v := 236 + (19*bucket)/(GlowSteps-1)
+		return "\x1b[38;5;" + itoa(v) + "m" + s + string(reset)
+	default:
+		if bucket >= GlowSteps/2 {
+			return "\x1b[1;37m" + s + string(reset)
+		}
+		return "\x1b[37m" + s + string(reset)
+	}
+}
+
+func itoa(v int) string {
+	if v == 0 {
+		return "0"
+	}
+	var b [3]byte
+	i := len(b)
+	for v > 0 {
+		i--
+		b[i] = byte('0' + v%10)
+		v /= 10
+	}
+	return string(b[i:])
 }
 
 // Printf writes human output to stderr.
