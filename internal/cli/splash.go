@@ -15,14 +15,36 @@ import (
 // for the artwork to read at a glance without the splash filling the screen.
 const logoCols = 20
 
-// wordmark is "wsg" in a block face, sized to stand beside the logo.
+// wordmark is "wsg" drawn in block characters, with the g's descender hanging
+// below the baseline. Every row is padded to the same width so the block stays
+// rectangular and text lays out beside it cleanly.
 var wordmark = []string{
-	`██╗    ██╗███████╗ ██████╗ `,
-	`██║    ██║██╔════╝██╔════╝ `,
-	`██║ █╗ ██║███████╗██║  ███╗`,
-	`██║███╗██║╚════██║██║   ██║`,
-	`╚███╔███╔╝███████║╚██████╔╝`,
-	` ╚══╝╚══╝ ╚══════╝ ╚═════╝ `,
+	`                   ▄▄`,
+	`▀█▄ █▄ ██▀▄██▀█ ▄████`,
+	` ██▄██▄██ ▀███▄ ██ ██`,
+	`  ▀██▀██▀█▄▄██▀▄▀████`,
+	`                   ██`,
+	`                 ▀▀▀ `,
+}
+
+// versionRow is the wordmark line the version string is appended to: the one
+// carrying the most ink, which is the visual baseline rather than a descender.
+var versionRow = densestRow(wordmark)
+
+func densestRow(block []string) int {
+	best, bestInk := 0, -1
+	for i, l := range block {
+		ink := 0
+		for _, r := range l {
+			if r != ' ' {
+				ink++
+			}
+		}
+		if ink > bestInk {
+			best, bestInk = i, ink
+		}
+	}
+	return best
 }
 
 // featured is the short list the splash shows. The full set is behind --help;
@@ -87,7 +109,7 @@ func textBlock() []string {
 	out := make([]string, 0, len(wordmark)+len(featured)+6)
 	for i, l := range wordmark {
 		line := ui.Bright(l)
-		if i == len(wordmark)-1 {
+		if i == versionRow {
 			line += "  " + ui.Dim(versionShort())
 		}
 		out = append(out, line)
@@ -105,7 +127,8 @@ func textBlock() []string {
 	return append(out,
 		"",
 		contextLine(),
-		ui.Dim("wsg <command> --help")+ui.Dim("  ·  ")+ui.Dim("11 commands in total"),
+		ui.Dim("wsg <command> --help")+ui.Dim("  ·  ")+
+			ui.Dim(fmt.Sprintf("%d commands in total", len(commands()))),
 	)
 }
 
