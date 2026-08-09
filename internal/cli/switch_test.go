@@ -70,8 +70,8 @@ func TestSwitchStep1JumpsToExistingFolder(t *testing.T) {
 
 func TestSwitchStep2CreatesFolderForLocalBranch(t *testing.T) {
 	e := newEnv(t)
-	// A local branch with no folder — the state left behind by `wsg clean`
-	// pruning a hand-deleted directory.
+	// A local branch with no folder — the state left behind by sync pruning a
+	// hand-deleted directory.
 	e.git(e.path(".wsg", "repo.git"), "branch", "solo", "refs/remotes/origin/main")
 
 	stderr := e.mustRunStderr(e.path("main"), "switch", "solo", "--no-hooks")
@@ -142,12 +142,20 @@ func TestSwitchCreateDoesNotInheritUpstream(t *testing.T) {
 	}
 }
 
-func TestSwitchCreateOffExplicitBase(t *testing.T) {
+// Creating a branch takes -c and nothing else. A bare `wsg switch foo bar`
+// used to create foo off bar, which made an ordinary typo destructive.
+func TestSwitchRefusesTwoArguments(t *testing.T) {
 	e := newEnv(t, "release-2.1")
-	e.mustRun(e.path("main"), "switch", "hotfix", "release-2.1", "--no-hooks")
 
-	if !e.exists("hotfix/release-2.1.txt") {
-		t.Error("hotfix was not branched off release-2.1")
+	stderr := e.wantCode(wsgerr.Misuse, e.path("main"), "switch", "hotfix", "release-2.1", "--no-hooks")
+	if !strings.Contains(stderr, "one branch name") {
+		t.Errorf("unexpected message: %s", stderr)
+	}
+	if !strings.Contains(stderr, "wsg switch -c hotfix") {
+		t.Errorf("error should point at -c: %s", stderr)
+	}
+	if e.exists("hotfix") {
+		t.Error("a folder was created despite the misuse")
 	}
 }
 

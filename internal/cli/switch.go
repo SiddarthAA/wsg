@@ -10,11 +10,10 @@ import (
 	"github.com/SiddarthAA/wsg/internal/wsgerr"
 )
 
-const usageSwitch = `usage: wsg switch <branch>            jump to it, creating the folder if needed
-       wsg switch <new> <base>        create <new> off <base>
-       wsg switch -c <new>            create <new> off the configured base
+const usageSwitch = `usage: wsg switch <branch>     go to a branch that already exists
+       wsg switch -c <new>     create a new branch off the configured base
 
-A single branch name resolves in order:
+Without -c, switch never invents a branch. A name resolves in order:
   1. the folder already exists      -> move you there
   2. a local branch exists          -> create the folder
   3. the branch exists on origin    -> create the folder and track it
@@ -41,11 +40,11 @@ func cmdSwitch(args []string) error {
 	switch {
 	case len(pos) == 0:
 		return wsgerr.Misusef("switch needs a branch name").WithHint("see: wsg switch --help")
-	case len(pos) > 2:
-		return wsgerr.Misusef("switch takes at most two arguments, got %d", len(pos))
-	case *create && len(pos) != 1:
-		return wsgerr.Misusef("-c takes a single branch name").
-			WithHint("to pick a different base, use: wsg switch %s <base>", pos[0])
+	case len(pos) > 1:
+		// Creating a branch is deliberately not something a bare `switch`
+		// can be talked into doing by accident.
+		return wsgerr.Misusef("switch takes one branch name, got %d", len(pos)).
+			WithHint("to create a branch: wsg switch -c %s", pos[0])
 	}
 
 	branch := pos[0]
@@ -64,12 +63,8 @@ func cmdSwitch(args []string) error {
 			WithHint("run 'wsg add <url>' first")
 	}
 
-	if *create || len(pos) == 2 {
-		base := w.Base()
-		if len(pos) == 2 {
-			base = pos[1]
-		}
-		return switchCreate(w, branch, base, *dir, *noFetch, *noHooks)
+	if *create {
+		return switchCreate(w, branch, w.Base(), *dir, *noFetch, *noHooks)
 	}
 	return switchResolve(w, branch, *dir, *noFetch, *noHooks)
 }
