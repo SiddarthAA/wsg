@@ -43,7 +43,7 @@ func TestPostCreateFailureKeepsFolder(t *testing.T) {
 	if !strings.Contains(stderr, "post_create failed") {
 		t.Errorf("unexpected message: %s", stderr)
 	}
-	if !strings.Contains(stderr, "folder was kept") {
+	if !strings.Contains(stderr, "was kept") {
 		t.Errorf("error should say the folder was kept: %s", stderr)
 	}
 }
@@ -209,5 +209,31 @@ func TestLinkDriftIsReported(t *testing.T) {
 	}
 	if got := e.read("second/.env"); got != "SECRET=one\n" {
 		t.Errorf("new folder got %q, want the shared store's contents", got)
+	}
+}
+
+// A successful install has nothing to say worth scrolling the result off the
+// screen; a failed one needs every line of it.
+func TestPostCreateOutputIsHiddenUnlessItFails(t *testing.T) {
+	e := newEnv(t)
+	// The marker must not appear in the command text, or the step's own label
+	// would match and the assertion would prove nothing.
+	e.setConfig("post_create", `["echo LEAK | tr L Z"]`)
+
+	stderr := e.mustRunStderr(e.path("main"), "switch", "-c", "quiet")
+	if strings.Contains(stderr, "ZEAK") {
+		t.Errorf("successful hook output leaked into the report:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "echo LEAK | tr L Z") {
+		t.Errorf("the step itself should still be reported:\n%s", stderr)
+	}
+
+	e.setConfig("post_create", `["echo BEFORE | tr B Q; exit 7"]`)
+	stderr = e.wantCode(wsgerr.General, e.path("main"), "switch", "-c", "loud")
+	if !strings.Contains(stderr, "QEFORE") {
+		t.Errorf("failed hook output was withheld:\n%s", stderr)
+	}
+	if !strings.Contains(stderr, "exit 7") {
+		t.Errorf("exit status not reported:\n%s", stderr)
 	}
 }

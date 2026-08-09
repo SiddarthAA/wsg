@@ -36,10 +36,13 @@ func (w *Workspace) Fetch() error {
 		return wsgerr.Errorf("workspace has no remote configured").
 			WithHint("run 'wsg add <url>' first")
 	}
+	step := ui.Start("fetching " + Remote)
 	err := gitx.Quiet(w.GitDir(), "fetch", "--prune", "--quiet", Remote)
 	if err == nil {
+		step.DoneAs("fetched "+Remote, "")
 		return nil
 	}
+	step.Fail("")
 	msg := firstLine(gitx.Stderr(err))
 	if msg == "" {
 		msg = err.Error()

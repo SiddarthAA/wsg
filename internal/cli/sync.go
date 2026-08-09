@@ -57,7 +57,6 @@ func cmdFetch(args []string) error {
 	if err := w.Fetch(); err != nil {
 		return err
 	}
-	ui.Okf("fetched from %s", workspace.Remote)
 	return nil
 }
 
@@ -227,6 +226,14 @@ func detailText(r workspace.PullResult) string {
 	}
 }
 
+// verb agrees with the count, so a single folder does not "need attention".
+func verb(n int) string {
+	if n == 1 {
+		return "needs"
+	}
+	return "need"
+}
+
 func summaryLine(updated, skipped, pruned, attention int) string {
 	parts := []string{fmt.Sprintf("%d updated", updated)}
 	if skipped > 0 {
@@ -236,7 +243,7 @@ func summaryLine(updated, skipped, pruned, attention int) string {
 		parts = append(parts, fmt.Sprintf("%d pruned", pruned))
 	}
 	if attention > 0 {
-		parts = append(parts, ui.Yellow(fmt.Sprintf("%d need attention", attention)))
+		parts = append(parts, ui.Yellow(fmt.Sprintf("%d %s attention", attention, verb(attention))))
 	}
 	out := parts[0]
 	for _, p := range parts[1:] {
