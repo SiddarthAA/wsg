@@ -356,7 +356,9 @@ wsg works headless. No prompts anywhere, ever.
 
 - `--json` on `ls` and `sync` — structured output on stdout, human text on stderr
 - `wsg path` resolves directories without the shell hook
-- Colors and spinners disable automatically off a TTY, and on `NO_COLOR`
+- Spinners collapse to one result line per step off a TTY, in CI, or piped, so
+  logs never contain cursor control; colour also goes on `NO_COLOR`
+- `post_create` output is captured and shown only when a step fails
 - Concurrent invocations are safe — mutating commands take a lock; `ls` and
   `path` don't, so they stay responsive while a `switch` is installing
 

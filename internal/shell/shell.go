@@ -9,6 +9,7 @@ package shell
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/SiddarthAA/wsg/internal/ui"
 	"github.com/SiddarthAA/wsg/internal/wsgerr"
@@ -32,14 +33,29 @@ func RequestCD(dir string) {
 	_ = os.WriteFile(path, []byte(dir), 0o600)
 }
 
-// HintIfMissing tells the user once why they were not moved, and how to fix it.
+// HintIfMissing tells the user why they were not moved, and how to stop being
+// told. It prints on every command that would have moved them, so it is kept to
+// a single line and to a path short enough to read.
 func HintIfMissing(dir string) {
 	if HookInstalled() {
 		return
 	}
-	ui.Hintf("shell hook not installed — you are still in the old folder")
-	ui.Hintf("cd %s", dir)
-	ui.Hintf(`add it with: echo 'eval "$(wsg shell-init zsh)"' >> ~/.zshrc`)
+	ui.Hintf("cd %s   ·   install the hook to skip this: wsg shell-init %s", shortPath(dir), Detect())
+}
+
+// shortPath prefers a relative path when it is genuinely shorter, which it
+// almost always is inside a workspace: ../feat-auth rather than the absolute
+// path to it.
+func shortPath(dir string) string {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return dir
+	}
+	rel, err := filepath.Rel(cwd, dir)
+	if err != nil || len(rel) >= len(dir) {
+		return dir
+	}
+	return rel
 }
 
 // Script returns the hook source for the named shell.

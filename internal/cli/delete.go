@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/SiddarthAA/wsg/internal/gitx"
 	"github.com/SiddarthAA/wsg/internal/shell"
@@ -42,7 +43,8 @@ func cmdDelete(args []string) error {
 
 	if branch == w.Base() {
 		return wsgerr.Misusef("refusing to delete the base branch %s", branch).
-			WithHint("change 'base' in %s if you meant to move it", w.ConfigPath())
+			WithHint("change 'base' in %s if you meant to move it",
+				filepath.Join(workspace.MetaDir, workspace.ConfigFile))
 	}
 
 	t, hasTree := w.TreeFor(branch)
@@ -103,14 +105,22 @@ func cmdDelete(args []string) error {
 			return wsgerr.Errorf("deleting branch %s: %s", branch, firstLine(gitx.Stderr(err)))
 		}
 	}
-	ui.Okf("deleted %s", ui.Bold(branch))
+	removed := "branch removed"
+	if hasTree {
+		removed = "folder and branch removed"
+	}
 
 	if *remote {
+		step := ui.Start("deleting " + branch + " on " + workspace.Remote)
 		if err := gitx.Quiet(w.GitDir(), "push", workspace.Remote, "--delete", branch); err != nil {
+			step.Stop()
 			return wsgerr.Errorf("deleting %s on %s: %s", branch, workspace.Remote, firstLine(gitx.Stderr(err)))
 		}
-		ui.Okf("deleted %s on %s", ui.Bold(branch), workspace.Remote)
+		step.Stop()
+		removed += ", and on " + workspace.Remote
 	}
+
+	ui.Printf("%s %s  %s\n", ui.Green(ui.SymOK), ui.Bold(ui.Pad(branch, 12)), ui.Dim(removed))
 	return nil
 }
 

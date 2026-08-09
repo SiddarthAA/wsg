@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/SiddarthAA/wsg/internal/gitx"
@@ -96,7 +97,7 @@ func switchResolve(w *workspace.Workspace, branch, dir string, noFetch, noHooks 
 	// 1. The folder already exists.
 	if t, ok := w.TreeFor(branch); ok {
 		if !t.Prunable {
-			ui.Printf("%s %s  %s\n", ui.Cyan("→"), ui.Bold(t.Dir), ui.Dim(t.Path))
+			ui.Printf("%s %s  %s\n", ui.Cyan("→"), ui.Bold(ui.Pad(t.Dir, 12)), ui.Dim(treeState(w, t)))
 			shell.RequestCD(t.Path)
 			shell.HintIfMissing(t.Path)
 			return nil
@@ -199,19 +200,73 @@ func resolveStart(w *workspace.Workspace, base string) (rev, label string, err e
 
 // finishCreate builds the worktree, reports it, and asks the shell to move.
 //
-// A post_create failure still leaves a usable folder, so the user is told where
-// it is and moved into it before the error propagates.
+// A post_create failure still leaves a usable folder, so the user is moved into
+// it either way — but the result line is only claimed when there is a result to
+// claim. Printing a tick and then an error underneath it reads as though two
+// different things happened.
 func finishCreate(w *workspace.Workspace, opts workspace.CreateOpts, note string) error {
 	path, createErr := w.Create(opts)
 	if path == "" {
 		return createErr
 	}
 
-	rel := relDir(w, path)
-	ui.Printf("%s %s  %s\n", ui.Green(ui.SymOK), ui.Bold(rel), ui.Dim(note))
+	// Move into the folder either way — a half-set-up folder is exactly where
+	// you want to be standing to fix it.
 	shell.RequestCD(path)
+
+	if createErr != nil {
+		// The failing step and the error below already tell the story. A
+		// result line here would be a third voice describing one event.
+		return createErr
+	}
+
+	rel := relDir(w, path)
+	detail := note
+	if state := treeStateFor(w, opts.Branch); state != "" {
+		detail += " · " + state
+	}
+	ui.Printf("%s %s  %s\n", ui.Green(ui.SymOK), ui.Bold(ui.Pad(rel, 12)), ui.Dim(detail))
 	shell.HintIfMissing(path)
-	return createErr
+	return nil
+}
+
+// treeState summarises a folder in a few words: whether it is clean, and how it
+// sits against its upstream. These are the things `wsg ls` would tell you, and
+// they cost only local git calls.
+func treeState(w *workspace.Workspace, t *workspace.Tree) string {
+	loaded := []workspace.Tree{*t}
+	w.LoadStatus(loaded)
+	return describe(&loaded[0])
+}
+
+func treeStateFor(w *workspace.Workspace, branch string) string {
+	t, ok := w.TreeFor(branch)
+	if !ok {
+		return ""
+	}
+	return treeState(w, t)
+}
+
+func describe(t *workspace.Tree) string {
+	parts := []string{"clean"}
+	if t.Dirty > 0 {
+		parts[0] = fmt.Sprintf("%d changed", t.Dirty)
+	}
+	switch {
+	case t.Detached:
+		parts = append(parts, "detached")
+	case t.UpstreamGone:
+		parts = append(parts, "upstream gone")
+	case t.Upstream == "":
+		parts = append(parts, "no upstream")
+	case t.Ahead > 0 && t.Behind > 0:
+		parts = append(parts, fmt.Sprintf("↑%d↓%d", t.Ahead, t.Behind))
+	case t.Ahead > 0:
+		parts = append(parts, fmt.Sprintf("↑%d", t.Ahead))
+	case t.Behind > 0:
+		parts = append(parts, fmt.Sprintf("↓%d", t.Behind))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func relDir(w *workspace.Workspace, path string) string {
