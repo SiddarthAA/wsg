@@ -123,9 +123,9 @@ to run in a non-empty directory.
 The remote is checked before anything is written to disk, so a typo'd URL costs
 a round trip rather than a half-built workspace.
 
-Peeks at your repo and pre-fills `post_create` — sees `pnpm-lock.yaml`, writes
-`pnpm install`. Sees `go.mod`, writes nothing. It's a starting guess, edit it
-freely.
+Peeks at your repo and *suggests* `post_create` — sees `pnpm-lock.yaml`, writes
+`pnpm install` into the config as a comment. Sees `go.mod`, suggests nothing.
+Uncomment it if you want it; nothing runs until you do.
 
 ### `wsg add <url>`
 
@@ -147,13 +147,15 @@ wsg fetches first if the last fetch was over 60s ago — so a branch your teamma
 pushed five minutes back just works. `--no-fetch` to skip.
 
 ```sh
-wsg switch feat-auth              # jump or create
+wsg switch feat-auth              # jump, or give the branch a folder
 wsg switch their-branch           # pull down a remote branch
 ```
 
-### `wsg switch <new> <base>` · `wsg switch -c <new>`
+### `wsg switch -c <new>`
 
-Creates a branch and its folder. `-c` uses your configured base.
+Creates a branch and its folder, off your configured base. This is the only way
+switch creates anything — without `-c` it will never invent a branch, so a
+mistyped name is an error rather than a new branch you did not want.
 
 The new branch starts from `origin/<base>` when that exists, so it is branched
 off what the team has rather than off whatever your local base last
@@ -162,7 +164,6 @@ branch, not a second name for `main`.
 
 ```sh
 wsg switch -c hotfix              # off main
-wsg switch hotfix release-2.1     # off something else
 wsg switch -c foo --no-hooks      # skip the install step
 wsg switch foo --dir custom       # pick the folder name yourself
 ```
@@ -205,8 +206,9 @@ With no argument, updates the folder you're standing in.
 ⊘ fix-login    skipped (12 uncommitted changes)
 ⚠ feat-auth    diverged — upstream rewritten, needs manual reset
 ✗ old-spike    upstream gone (deleted on remote)
+· gone-folder  pruned (folder deleted by hand)
 
-1 updated · 1 skipped · 2 need attention
+1 updated · 1 skipped · 1 pruned · 2 need attention
 ```
 
 The report is the point. It tells you where to go look.
@@ -217,6 +219,12 @@ The report is the point. It tells you where to go look.
 | `⊘` | skipped — uncommitted changes, or no upstream |
 | `⚠` | diverged — upstream was force-pushed, resolve by hand |
 | `✗` | upstream branch deleted on the remote |
+| `·` | pruned — folder deleted by hand, stale metadata cleared |
+
+Sync also clears the git metadata left behind by folders you deleted by hand,
+reporting each as `· pruned`. It is the one command that walks every folder, so
+it is where a stale entry actually gets noticed — and a stale entry silently
+blocks recreating that branch's folder later.
 
 Exits `4` if anything diverged. A skipped folder or a deleted upstream is a
 finding, not a failure, and exits `0` — a script that treated those as errors
@@ -230,17 +238,6 @@ Refuses if there are uncommitted changes or unpushed commits — `--force` to
 override. Refuses on the base branch. Never touches the remote unless you pass
 `--remote`. If you're standing in the folder, moves you out first.
 
-### `wsg clean [--yes]`
-
-Two jobs: clears git metadata for folders you deleted by hand, and finds
-branches whose remote counterpart is gone (merged PRs that GitHub auto-deleted).
-
-Without `--yes` it prints what it would do and exits. Never prompts.
-
-Folders with uncommitted changes are always skipped. Branches that still carry
-commits are listed with a count before you commit to `--yes`, because a
-squash-merged PR looks identical to one that was never merged.
-
 ### `wsg shell-init <bash|zsh|fish>`
 
 Prints the shell function that lets `switch` move you. Eval it in your rc file.
@@ -249,7 +246,10 @@ Prints the shell function that lets `switch` move you. Eval it in your rc file.
 
 ## Configuration
 
-`.wsg/config.toml`:
+`.wsg/config.toml` starts empty. Every setting is present but switched off, with
+commented examples beside it — including the install step wsg guessed from your
+repository, written as a comment rather than turned on. A fresh workspace never
+runs anything you did not ask it to.
 
 ```toml
 [repo]
@@ -257,9 +257,21 @@ url  = "git@github.com:you/acme.git"
 base = "main"
 
 [worktree]
-link        = [".env"]
-copy        = []
-post_create = ["pnpm install --prefer-offline"]
+# link: symlinked from .wsg/shared/, so one file is shared by every
+# folder. The right default for secrets: edit it once, everywhere sees it.
+#   link = [".env"]
+link = []
+
+# copy: an independent copy per folder, for the rare file that genuinely
+# differs between branches.
+#   copy = ["local.db"]
+copy = []
+
+# post_create: shell commands run in each new folder, in order, stopping
+# at the first failure. Skip them for one run with --no-hooks.
+# This repository looks like it wants:
+#   post_create = ["pnpm install --prefer-offline"]
+post_create = []
 ```
 
 ### The problem this solves
