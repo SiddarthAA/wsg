@@ -214,6 +214,45 @@ At the workspace root it says so and points at `wsg switch` rather than erroring
 Where `ls` shows every folder and the splash gives a one-line summary, this is
 the card for the one you are in. Read-only, no lock, no network.
 
+### `wsg pr <number>`
+
+Gives a pull request its own folder, without disturbing the one you are in.
+
+```sh
+wsg pr 559
+```
+
+```
+✓ rename-deployment-and-version  #559 rename: generation → deployment · tracking origin/… · clean
+```
+
+This is the point of the command: `gh pr checkout` runs a `git checkout`, which
+switches **the folder you are standing in**. In a wsg workspace that is exactly
+the destructive move worth avoiding — your `main/` folder ends up on someone
+else's branch, and any agent working there has the ground moved under it.
+
+**A pull request from the same repository is just a branch.** It lands in the
+folder `wsg switch` would have made, tracks origin, and `git push` works. Run
+either command and you end up in one place.
+
+**A pull request from a fork has no branch here.** GitHub publishes it at
+`refs/pull/<n>/head`, which plain git can fetch, so it becomes a local branch
+`pr-<n>` in a folder of the same name — with no upstream, since you cannot push
+to someone else's fork.
+
+The GitHub CLI is used when installed, to learn the branch name and title.
+Without it everything still works; folders are just named `pr-<n>`.
+
+Re-running navigates and changes nothing. To pick up new commits on a fork's
+pull request, `wsg delete pr-<n>` and run it again.
+
+Not on GitHub? `refs/pull/<n>/head` is a GitHub convention, so `wsg pr` says so
+rather than guessing. Use the branch directly:
+
+```sh
+wsg switch their-branch
+```
+
 ### `wsg path <branch>`
 
 Prints the path and nothing else. For scripts and agents, which don't have the
@@ -373,6 +412,32 @@ Stable API. Script against them.
 | `3` | blocked — dirty tree or unpushed commits |
 | `4` | diverged |
 | `5` | not a wsg workspace |
+
+---
+
+## Reviewing pull requests
+
+`wsg pr <number>` is the short way. If you would rather not have wsg know about
+GitHub at all, the plain-git equivalent is one line, because a same-repo pull
+request is only ever a branch:
+
+```sh
+wsg switch "$(gh pr view 559 --json headRefName -q .headRefName)"
+```
+
+Worth a shell function if you do it often:
+
+```sh
+prw() { wsg switch "$(gh pr view "$1" --json headRefName -q .headRefName)"; }
+```
+
+Both give you a dedicated folder and leave every other one alone. `wsg pr` adds
+fork support, which the one-liner cannot do — a fork's branch does not exist on
+your remote for `switch` to find.
+
+**What not to do:** `gh pr checkout` inside a worktree. It works, in the sense
+that it does what it says — it checks the branch out in *that folder*, replacing
+whatever was there.
 
 ---
 
