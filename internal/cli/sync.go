@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 
@@ -168,10 +167,8 @@ func report(w *workspace.Workspace, res []workspace.PullResult, fetched, asJSON 
 		if out.Results == nil {
 			out.Results = []workspace.PullResult{}
 		}
-		enc := json.NewEncoder(ui.Out)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
-			return wsgerr.Errorf("writing json: %v", err)
+		if err := writeJSON(out); err != nil {
+			return err
 		}
 	} else {
 		wDir := 0
