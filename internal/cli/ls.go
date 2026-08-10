@@ -82,9 +82,7 @@ func cmdLs(args []string) error {
 			}
 			out.Worktrees = append(out.Worktrees, jt)
 		}
-		enc := json.NewEncoder(ui.Out)
-		enc.SetIndent("", "  ")
-		return enc.Encode(out)
+		return writeJSON(out)
 	}
 
 	if len(trees) == 0 {
@@ -169,4 +167,15 @@ func trimRight(s string) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+// writeJSON emits a value as indented JSON on stdout, the machine-readable
+// stream. Shared by every command that takes --json.
+func writeJSON(v any) error {
+	enc := json.NewEncoder(ui.Out)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return wsgerr.Errorf("writing json: %v", err)
+	}
+	return nil
 }

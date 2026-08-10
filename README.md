@@ -193,6 +193,27 @@ wsg switch foo --dir custom       # pick the folder name yourself
 Every worktree: branch, dirty file count, ahead/behind, last commit age.
 `●` marks where you are.
 
+### `wsg what [--json]`
+
+Answers "where am I". The repository, the folder and branch you are standing in,
+how that folder stands, and the workspace around it.
+
+```
+  agenteye   git@github.com:you/agenteye.git
+
+  here          feat-auth  ·  branch feat/auth
+  state         3 changed  ·  ↓2 behind origin/feat/auth
+  workspace     ~/work/agenteye
+                4 worktrees  ·  base main
+  fetched       12m ago
+```
+
+At the workspace root it says so and points at `wsg switch` rather than erroring
+— "at the root" is a valid answer to the question.
+
+Where `ls` shows every folder and the splash gives a one-line summary, this is
+the card for the one you are in. Read-only, no lock, no network.
+
 ### `wsg path <branch>`
 
 Prints the path and nothing else. For scripts and agents, which don't have the
