@@ -32,6 +32,7 @@ func commands() []command {
 		{"switch", "go to a branch; -c to create one", usageSwitch, cmdSwitch},
 		{"ls", "list every worktree with its status", usageLs, cmdLs},
 		{"what", "where am I: repo, folder, branch, state", usageWhat, cmdWhat},
+		{"pr", "give a pull request its own folder", usagePR, cmdPR},
 		{"path", "print a branch's folder path and nothing else", usagePath, cmdPath},
 		{"fetch", "download refs from origin, changing no files", usageFetch, cmdFetch},
 		{"pull", "fast-forward folders with what has been fetched", usagePull, cmdPull},
